@@ -1,6 +1,7 @@
 import { definitions } from '../../core/definitions';
 import { loadSettings, onSettingsChanged, saveSettings } from '../../core/storage';
 import { availableUpdate, UPDATE_STATE_KEY } from '../../core/update-source';
+import type { SettingsChange } from '../../core/settings-changes';
 import type { Settings } from '../../core/types';
 
 const enabled = document.querySelector<HTMLInputElement>('#enabled')!;
@@ -39,17 +40,14 @@ function render() {
   for (const [id, input] of controls) input.checked = settings?.features[id]?.enabled ?? true;
 }
 
-async function change(update: (current: Settings) => void) {
+async function change(update: SettingsChange) {
   if (busy) return;
   busy = true;
   error.hidden = true;
   render();
   try {
-    // Читаем актуальные настройки, чтобы сохранить изменения из открытой страницы настроек.
-    const current = await loadSettings();
-    update(current);
-    await saveSettings(current);
-    settings = current;
+    await saveSettings(update);
+    settings = await loadSettings();
   } catch {
     error.textContent = 'Не удалось сохранить изменение. Откройте меню заново и повторите попытку.';
     error.hidden = false;
@@ -61,7 +59,7 @@ async function change(update: (current: Settings) => void) {
 
 enabled.addEventListener('change', () => {
   const checked = enabled.checked;
-  void change((current) => { current.enabled = checked; });
+  void change({ kind: 'enabled', enabled: checked });
 });
 
 for (const feature of definitions) {
@@ -75,7 +73,7 @@ for (const feature of definitions) {
   input.setAttribute('role', 'switch');
   input.addEventListener('change', () => {
     const checked = input.checked;
-    void change((current) => { current.features[feature.id].enabled = checked; });
+    void change({ kind: 'feature', id: feature.id, enabled: checked });
   });
   controls.set(feature.id, input);
   label.append(title, input);

@@ -12,11 +12,11 @@
 
 Нажмите значок Confluence Tools CI в Chrome и откройте «Настройки». На вкладке «Адреса сервисов» введите адрес Confluence с протоколом и портом, если он указан в адресной строке. Нажмите «Добавить», подтвердите доступ в Chrome и перезагрузите страницу Confluence.
 
-Модули можно включать в меню значка Chrome и настраивать на вкладке «Модули».
+Модули можно включать в меню значка Chrome и настраивать на вкладке «Модули». Изменения отдельных настроек сохраняются по очереди. Страница получает настройки только при совпадении протокола, хоста и порта. В скрытых вкладках опрос редактора приостанавливается.
 
 - Оформляйте и преобразуйте выделенный текст в редакторе. [Панель быстрого форматирования](src/features/selection-toolbar/README.md)
 - Переносите данные из таблицы «Задачи» дочерней страницы в историю родителя. [Добавить в историю](src/features/change-history/README.md)
-- Создавайте черновик на основе последней дочерней версии. [Создать новую версию](src/features/new-version/README.md)
+- Создавайте черновик на основе последней дочерней версии и возобновляйте перенос вложений после сбоя. [Создать новую версию](src/features/new-version/README.md)
 - Разворачивайте или сворачивайте спойлеры и сворачиваемые блоки кода на странице. [Развернуть/Свернуть спойлеры](src/features/spoilers/README.md)
 
 ## Обновление установленного расширения
@@ -81,18 +81,18 @@ npm test
 npm run test:bundle
 ```
 
-`npm run compile` проверяет типы TypeScript. `npm test` запускает тесты логики без Chrome и Confluence. `npm run test:bundle` собирает и проверяет расширение.
+`npm run compile` проверяет типы TypeScript. `npm test` проверяет логику, обработку XML в linkedom и сценарии восстановления с имитацией REST API. `npm run test:bundle` собирает и проверяет расширение.
 
 ## Выпуск новой версии
 
-Начните с актуальной ветки `main` и чистой рабочей копии. Для выпуска версии `0.1.8` выполните следующие команды из корня репозитория.
+Начните с актуальной ветки `main` и чистой рабочей копии. Для выпуска версии `0.1.9` выполните следующие команды из корня репозитория.
 
 ```bash
-npm version 0.1.8 --no-git-tag-version
+npm version 0.1.9 --no-git-tag-version
 git add package.json package-lock.json
-git commit -m "chore: release version 0.1.8"
-git tag -a v0.1.8 -m "Release version 0.1.8"
-git push --atomic origin main refs/tags/v0.1.8
+git commit -m "chore: release version 0.1.9"
+git tag -a v0.1.9 -m "Release version 0.1.9"
+git push --atomic origin main refs/tags/v0.1.9
 ```
 
 `npm version` обновляет `package.json` и `package-lock.json`. WXT берёт версию манифеста из `package.json`. Тег должен иметь вид `v<версия>` и указывать на коммит в `main`. После отправки тега GitHub Actions запустит проверки, соберёт ZIP и опубликует его в GitHub Releases. [Workflow сборки и выпуска](.github/workflows/build-chrome.yml)

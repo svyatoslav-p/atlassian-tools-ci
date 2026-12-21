@@ -26,17 +26,18 @@ test('история сортируется по числовым частям �
 function fixture({ changed = true, updated = false, status = 200 } = {}) {
   const requests = [], messages = [], values = { historyHeading: 'Журнал изменений', historyVersionHeader: 'Релиз' };
   const child = { id: '2', title: '[v1.1] Example', space: { key: 'SPC' }, ancestors: [{ id: '1' }], body: { storage: { value: 'child' } } };
-  const parent = { title: 'Parent', version: { number: 5 }, body: { storage: { value: 'original' } } };
+  const parent = { id: '1', title: 'Parent', version: { number: 5 }, body: { storage: { value: 'original' } } };
   const feature = loadTs('src/features/change-history/index.ts', { globals: {
     document: { querySelector: (selector) => ({ content: selector.includes('ajs-page-id') ? '2' : '/confluence' }) },
     location: { origin: 'https://example.org' }, AbortSignal,
     fetch: async (url, options) => {
       requests.push({ url: String(url), ...options });
-      return { ok: options.method !== 'PUT' || status === 200, status,
+      return { ok: options.method !== 'PUT' || status === 200, status: options.method === 'PUT' ? status : 200,
         json: async () => new URL(url).pathname.endsWith('/2') ? child : parent };
     },
   }, imports: { './tables': { updateHistory: (p, c, page, settings) => {
     assert.equal(p, 'original'); assert.equal(c, 'child'); assert.equal(page.id, '2');
+    assert.equal(page.url, 'https://example.org/confluence/pages/viewpage.action?pageId=2');
     assert.equal(settings, values);
     return { content: 'updated', changed, updated };
   } } } }).default;

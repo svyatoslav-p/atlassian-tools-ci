@@ -52,11 +52,23 @@ const STYLE = `
   .menu-help[hidden] { display: none; }
   .menu-empty { padding: 7px 14px; color: var(--ct-text-muted); }
   .menu-separator { height: 1px; margin: 6px 0; background: var(--ct-border); }
+  .notifications {
+    position: fixed; top: 20px; right: 20px; max-width: min(352px, calc(100vw - 40px));
+    display: flex; flex-direction: column; align-items: flex-end; gap: 8px;
+  }
   .toast {
-    position: fixed; top: 20px; right: 20px; max-width: 320px; padding: 12px 16px;
-    border-radius: 6px; font: 14px/1.4 Arial, sans-serif;
+    box-sizing: border-box; max-width: 100%; padding: 12px 16px;
+    border-radius: 6px; font: 14px/1.4 Arial, sans-serif; overflow-wrap: anywhere;
     box-shadow: 0 4px 12px var(--ct-shadow);
   }
+  .toast-progress { display: flex; align-items: center; gap: 10px; }
+  .toast-progress::before {
+    content: ''; box-sizing: border-box; width: 16px; height: 16px; flex: none;
+    border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%;
+    animation: notification-spin 900ms linear infinite;
+  }
+  @keyframes notification-spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .toast-progress::before { animation: none; } }
   .toast-info { background: var(--ct-info-bg); color: var(--ct-info-text); }
   .toast-success { background: var(--ct-success-bg); color: var(--ct-success-text); }
   .toast-error { background: var(--ct-error-bg); color: var(--ct-error-text); }
@@ -111,7 +123,9 @@ export function startApp(): (() => void) | undefined {
   button.title = 'Confluence Tools CI';
   button.setAttribute('aria-label', button.title);
   launcher.append(menu, button);
-  root.append(style, launcher);
+  const notifications = document.createElement('div');
+  notifications.className = 'notifications';
+  root.append(style, launcher, notifications);
 
   // --- Уведомления ---
   let toast: HTMLElement | null = null;
@@ -122,12 +136,22 @@ export function startApp(): (() => void) | undefined {
     toast = document.createElement('div');
     toast.className = `toast toast-${kind}`;
     toast.textContent = message;
-    root.append(toast);
+    notifications.append(toast);
     toastTimer = setTimeout(() => toast?.remove(), kind === 'error' ? 6000 : 3000);
   }
 
+  function showProgress(message: string) {
+    const status = document.createElement('div');
+    status.className = 'toast toast-info toast-progress';
+    status.setAttribute('role', 'status');
+    notifications.prepend(status);
+    const update = (text: string) => { status.textContent = text; };
+    update(message);
+    return { update, close: () => status.remove() };
+  }
+
   function contextFor(feature: Feature): FeatureContext {
-    return { values: settings!.features[feature.id].values, editor, root, notify };
+    return { values: settings!.features[feature.id].values, editor, root, notify, showProgress };
   }
 
   function enabledFeatures(): Feature[] {
@@ -174,6 +198,21 @@ export function startApp(): (() => void) | undefined {
     syncEditorFeatures();
     return true;
   }
+
+  function stopPolling() {
+    clearInterval(editorTimer);
+    editorTimer = undefined;
+  }
+
+  function syncPolling() {
+    if (document.hidden || !host.isConnected || disposed) {
+      stopPolling();
+      return;
+    }
+    editorTimer ??= setInterval(checkEditor, EDITOR_POLL_MS);
+    if (!checkEditor()) syncEditorFeatures();
+  }
+  document.addEventListener('visibilitychange', syncPolling, events);
 
   // --- Меню ---
   function actionAvailable(feature: Feature, action: MenuAction): boolean {
@@ -289,13 +328,12 @@ export function startApp(): (() => void) | undefined {
   // При удалении адреса останавливаем UI, но сохраняем мост для повторного включения.
   function suspend() {
     teardownEditor();
-    clearInterval(editorTimer);
-    editorTimer = undefined;
+    stopPolling();
     editor = null;
     stopTheme?.();
     stopTheme = undefined;
     clearTimeout(toastTimer);
-    toast?.remove();
+    notifications.replaceChildren();
     toast = null;
     menu.hidden = true;
     menu.replaceChildren();
@@ -322,6 +360,11 @@ export function startApp(): (() => void) | undefined {
       notify('Расширение Confluence Tools CI было обновлено. Перезагрузите страницу.', 'error');
       return;
     }
+    if (message.type === 'suspend') {
+      settings = null;
+      suspend();
+      return;
+    }
     if (message.type !== 'settings') return;
     settings = message.settings;
     // Шаблоны доступа Chrome не учитывают порт: соблюдаем точный список адресов.
@@ -333,8 +376,8 @@ export function startApp(): (() => void) | undefined {
       stopTheme = watchTheme(host);
       document.documentElement.append(host);
     }
-    editorTimer ??= setInterval(checkEditor, EDITOR_POLL_MS);
-    if (!checkEditor()) syncEditorFeatures();
+    if (document.hidden) syncEditorFeatures();
+    syncPolling();
   });
   postBridge({ type: 'get-settings' });
   return dispose;

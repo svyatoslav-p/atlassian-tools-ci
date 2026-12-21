@@ -1,7 +1,8 @@
 import { isRecord } from '../../core/settings';
 import type { Feature, FeatureContext } from '../../core/types';
-import { createClient } from './confluence';
+import { createClient, pageBody } from '../../core/confluence';
 import definition from './definition';
+import { finishTransfer, isTransfer, transferTitle } from './attachments';
 import { fillTasks, jiraIssueKey, planDraft } from './draft';
 
 let running = false;
@@ -21,6 +22,7 @@ function askIssueKey(title: string, column: string): string | null {
 
 async function run(ctx: FeatureContext) {
   if (running) return;
+  const progress = ctx.showProgress('Ищем исходную версию…');
   running = true;
   try {
     const parentId = meta('ajs-page-id');
@@ -29,37 +31,53 @@ async function run(ctx: FeatureContext) {
     if (!userKey) throw new Error('Войдите в Confluence, чтобы указать ответственного аналитика.');
     const api = createClient(meta('ajs-context-path') ?? '');
     const [children, parent] = await Promise.all([api.list(`${parentId}/child/page`), api.read(`${parentId}?expand=space`)]);
-    const { source, title } = planDraft(children.filter((page): page is Record<string, unknown> & { id: string; title: string } =>
-      typeof page.id === 'string' && typeof page.title === 'string'));
+    const pages = children.filter((page): page is Record<string, unknown> & { id: string; title: string } =>
+      typeof page.id === 'string' && /^\d+$/.test(page.id) && typeof page.title === 'string');
+    const { source, title } = planDraft(pages);
     if (!isRecord(parent.space) || typeof parent.space.key !== 'string') throw new Error('Не удалось определить пространство родителя.');
-    const [page, attachments] = await Promise.all([
-      api.read(`${source.id}?expand=body.storage`), api.attachments(source.id), api.verifySourceAccess(source.id),
+    const pending = pages.filter((page) => isTransfer(page.title));
+    progress.update('Проверяем исходную страницу и вложения…');
+    const [attachments, original] = await Promise.all([
+      api.attachments(source.id),
+      pending.length ? null : api.read(`${source.id}?expand=body.storage`),
+      api.verifySourceAccess(source.id),
     ]);
-    if (!isRecord(page.body) || !isRecord(page.body.storage) || typeof page.body.storage.value !== 'string') {
-      throw new Error('Не удалось прочитать содержимое исходной страницы.');
-    }
+    const temporaryTitle = transferTitle(source.id, attachments.length);
+    const active = () => ctx.root.host.isConnected;
+    if (!active()) return;
 
-    const task = askIssueKey(title, 'SA Task');
-    if (task === null) return;
-    const story = askIssueKey(title, 'Story');
-    if (story === null) return;
-    const content = fillTasks(page.body.storage.value, { task, story }, userKey);
-    // Закрытие страницы или отключение расширения во время подготовки отменяет запись.
-    if (!ctx.root.host.isConnected) return;
-
-    ctx.notify('Создаём новую версию…');
-    const created = await api.create(parentId, parent.space.key, title, content);
-    for (const attachment of attachments) {
-      try { await api.copyAttachment(attachment, created.id); }
-      catch (error) {
-        console.error('[Confluence Tools CI] Копирование вложения', error);
-        throw new Error(`Страница «${title}» создана (ID ${created.id}). Не удалось перенести вложение «${attachment.name}». Проверьте файлы на новой странице.`);
+    let targetId: string;
+    if (!original) {
+      if (!attachments.length || pending.length !== 1 || pending[0].title !== temporaryTitle) {
+        throw new Error('Найдена незавершённая копия. Проверьте исходную версию и число вложений перед продолжением.');
       }
+      if (!window.confirm(`Продолжить перенос вложений из «${source.title}» в «${title}» (ID ${pending[0].id})?`)) return;
+      targetId = pending[0].id;
+    } else {
+      const body = pageBody(original);
+      const task = askIssueKey(title, 'SA Task');
+      if (task === null) return;
+      const story = askIssueKey(title, 'Story');
+      if (story === null) return;
+      const content = fillTasks(body, { task, story }, userKey);
+      if (!active()) return;
+      progress.update('Создаём новую версию…');
+      targetId = await api.create(parentId, parent.space.key, attachments.length ? temporaryTitle : title, content);
     }
+
+    if (attachments.length) {
+      progress.update('Проверяем вложения новой страницы…');
+      await finishTransfer(api, parentId, targetId, temporaryTitle, title, attachments, active, progress.update);
+    }
+    if (!active()) return;
+    progress.close();
     ctx.notify(`Новая версия «${title}» создана на основе страницы «${source.title}».`, 'success');
     await new Promise<void>((resolve) => setTimeout(resolve, 2500));
-    if (ctx.root.host.isConnected) location.assign(created.url);
-  } finally { running = false; }
+    if (ctx.root.host.isConnected) location.assign(api.pageUrl(targetId));
+  } finally {
+    progress.close();
+    running = false;
+  }
 }
 
 const feature: Feature = {

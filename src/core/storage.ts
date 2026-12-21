@@ -1,6 +1,7 @@
 // Работа с chrome.storage. Доступно только в скриптах расширения, не в коде страницы.
 import { definitions } from './definitions';
 import { normalizeHosts, normalizeSettings, STORAGE_KEY } from './settings';
+import type { SettingsChange } from './settings-changes';
 import type { Settings } from './types';
 
 export async function loadSettings(): Promise<Settings> {
@@ -17,20 +18,9 @@ export async function loadHosts(): Promise<string[]> {
   );
 }
 
-export async function saveSettings(settings: Settings): Promise<void> {
-  // Сохраняем только значения, отличающиеся от значений по умолчанию:
-  // если в новой версии умолчание изменится, пользователь его получит.
-  const stored: Settings = { enabled: settings.enabled, hosts: [...settings.hosts], features: {} };
-  for (const feature of definitions) {
-    const state = settings.features[feature.id];
-    if (!state) continue;
-    const values: Record<string, string> = {};
-    for (const field of feature.settings) {
-      if (state.values[field.key] !== field.default) values[field.key] = state.values[field.key];
-    }
-    stored.features[feature.id] = { enabled: state.enabled, values };
-  }
-  await chrome.storage.local.set({ [STORAGE_KEY]: stored });
+export async function saveSettings(change: SettingsChange): Promise<void> {
+  const response = await chrome.runtime.sendMessage({ type: 'settings-change', change });
+  if (response?.ok !== true) throw new Error('Не удалось записать настройки расширения.');
 }
 
 export function onSettingsChanged(callback: (settings: Settings) => void): () => void {

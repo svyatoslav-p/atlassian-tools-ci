@@ -12,7 +12,7 @@ export function historyTableOptions(values: Record<string, string> = {}) {
   return { heading, headers };
 }
 
-export interface ChildPage { id: string; title: string; space: { key: string } }
+export interface ChildPage { id: string; title: string; space: { key: string }; url: string }
 
 function versionParts(value: string): number[] | null {
   const match = /^\s*\[?v?(\d+(?:\.\d+)*)(?=\]|\s|$)/i.exec(value);
@@ -63,8 +63,7 @@ function findPageLink(cell: Element, page: ChildPage) {
 }
 
 function pageLinkMarkup(page: ChildPage, label: string) {
-  const escapedLabel = label.replace(/\]\]>/g, ']]]]><![CDATA[>');
-  return `<ac:link><ri:page ri:content-title="${escapeXml(page.title)}" ri:space-key="${escapeXml(page.space.key)}" /><ac:plain-text-link-body><![CDATA[${escapedLabel}]]></ac:plain-text-link-body></ac:link>`;
+  return `<a href="${escapeXml(page.url)}">${escapeXml(label)}</a>`;
 }
 
 export function updateHistory(parent: string, child: string, page: ChildPage, values: Record<string, string> = {}): { content: string; updated: boolean; changed: boolean } {
@@ -94,13 +93,15 @@ export function updateHistory(parent: string, child: string, page: ChildPage, va
     let html = to.raw(row);
     if (row === existing?.row) {
       const rowStart = to.spans.get(row)!.start;
-      // Исправляем ссылку внутри пятой ячейки, сохраняя саму ячейку и её оформление.
-      if (existing.staleTarget || text(existing.link) !== version) {
+      const columns = cells(row, 5);
+      const first = to.spans.get(columns[0])!, last = to.spans.get(columns[3])!;
+      const cellsChanged = columns.slice(0, 4).some((cell, index) => to.raw(cell) !== next[index]);
+      // Обновляем старую ссылку вместе с данными, без отдельной версии ради миграции.
+      if (existing.staleTarget || text(existing.link) !== version || (cellsChanged && existing.link.tagName === 'ac:link')) {
         const link = to.spans.get(existing.link)!;
         html = html.slice(0, link.start - rowStart) + pageLinkMarkup(page, version) + html.slice(link.end - rowStart);
       }
-      const first = to.spans.get(cells(row, 5)[0])!, last = to.spans.get(cells(row, 5)[3])!;
-      html = html.slice(0, first.start - rowStart) + next.join('') + html.slice(last.end - rowStart);
+      if (cellsChanged) html = html.slice(0, first.start - rowStart) + next.join('') + html.slice(last.end - rowStart);
       return { html, version };
     }
     return { html, version: rowVersion(row) };
@@ -115,12 +116,24 @@ export function updateHistory(parent: string, child: string, page: ChildPage, va
     return { start, end, html: entries[i].html };
   });
   if (!existing) {
-    const at = dataRows.length ? to.spans.get(dataRows.at(-1)!)!.end : to.spans.get(body)!.close;
-    edits.push({ start: at, end: at, html: entries.at(-1)!.html });
+    const section = to.spans.get(body)!;
+    const html = entries.at(-1)!.html;
+    if (section.close < section.openEnd) {
+      // Пустая секция <tbody /> должна содержать новую строку.
+      const opening = to.raw(body).replace(/\s*\/>$/, '>');
+      edits.push({ ...section, html: opening + html + '</tbody>' });
+    } else {
+      const at = dataRows.length ? to.spans.get(dataRows.at(-1)!)!.end : section.close;
+      edits.push({ start: at, end: at, html });
+    }
   }
-  let content = parent;
-  for (const edit of edits.sort((a, b) => b.start - a.start)) {
-    content = content.slice(0, edit.start) + edit.html + content.slice(edit.end);
+  const parts: string[] = [];
+  let cursor = 0;
+  for (const edit of edits) {
+    parts.push(parent.slice(cursor, edit.start), edit.html);
+    cursor = edit.end;
   }
+  parts.push(parent.slice(cursor));
+  const content = parts.join('');
   return { content, updated: !!existing, changed: content !== parent };
 }

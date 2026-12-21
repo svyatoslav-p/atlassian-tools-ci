@@ -1,6 +1,29 @@
-import { isRecord } from '../../core/settings';
+import { isRecord } from './settings';
 
-export function createClient(contextPath: string) {
+export interface Attachment { name: string; url: URL }
+
+export function pageBody(page: Record<string, unknown>) {
+  if (!isRecord(page.body) || !isRecord(page.body.storage) || typeof page.body.storage.value !== 'string') {
+    throw new Error('Не удалось прочитать содержимое страницы.');
+  }
+  return page.body.storage.value;
+}
+
+export function pageVersion(page: Record<string, unknown>) {
+  const number = isRecord(page.version) ? page.version.number : null;
+  if (typeof number !== 'number' || !Number.isSafeInteger(number) || number < 1) {
+    throw new Error('Не удалось определить версию страницы.');
+  }
+  return number;
+}
+
+export function parentOf(page: Record<string, unknown>) {
+  const parent: unknown = Array.isArray(page.ancestors) ? page.ancestors.at(-1) : null;
+  if (!isRecord(parent) || typeof parent.id !== 'string' || !/^\d+$/.test(parent.id)) throw new Error('У страницы нет родителя.');
+  return parent.id;
+}
+
+export function createClient(contextPath: string, timeout = 30000) {
   const origin = location.origin;
   const context = new URL(`${contextPath.replace(/\/$/, '')}/`, origin);
   if (context.origin !== origin || context.username || context.password || context.search || context.hash) {
@@ -11,8 +34,9 @@ export function createClient(contextPath: string) {
   async function request(url: URL, options: RequestInit = {}) {
     if (url.origin !== origin || url.username || url.password) throw new Error('Confluence вернул адрес другого сервера.');
     const response = await fetch(url, { credentials: 'same-origin', redirect: 'error', cache: 'no-store',
-      signal: AbortSignal.timeout(30000), ...options });
-    if (response.status === 401 || response.status === 403) throw new Error('Проверьте вход и права на чтение и создание страниц в Confluence.');
+      signal: AbortSignal.timeout(timeout), ...options });
+    if (response.status === 401 || response.status === 403) throw new Error('Нет доступа. Проверьте вход и права в Confluence.');
+    if (response.status === 409) throw new Error('Страницу изменили одновременно с вами. Проверьте её и повторите действие.');
     if (!response.ok) throw new Error(`Confluence вернул ошибку HTTP ${response.status}.`);
     return response;
   }
@@ -59,6 +83,18 @@ export function createClient(contextPath: string) {
     });
   }
 
+  const pageUrl = (id: string) => new URL(`pages/viewpage.action?pageId=${id}`, context).href;
+
+  async function update(pageId: string, title: string, content: string, version: number, message: string) {
+    const response = await request(new URL(pageId, base), {
+      method: 'PUT', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ type: 'page', title, version: { number: version + 1, message },
+        body: { storage: { value: content, representation: 'storage' } } }),
+    });
+    const data: unknown = await response.json();
+    if (!isRecord(data) || data.id !== pageId) throw new Error('Не удалось подтвердить обновление страницы.');
+  }
+
   async function create(parentId: string, spaceKey: string, title: string, content: string) {
     const response = await request(base, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify({ type: 'page', title, space: { key: spaceKey }, ancestors: [{ id: parentId }],
@@ -67,10 +103,10 @@ export function createClient(contextPath: string) {
     if (!isRecord(page) || typeof page.id !== 'string' || !/^\d+$/.test(page.id)) {
       throw new Error('Confluence не вернул ID созданной страницы. Проверьте список дочерних страниц перед повтором.');
     }
-    return { id: page.id, url: new URL(`pages/viewpage.action?pageId=${page.id}`, context).href };
+    return page.id;
   }
 
-  async function copyAttachment(attachment: { name: string; url: URL }, pageId: string) {
+  async function copyAttachment(attachment: Attachment, pageId: string) {
     const file = await request(attachment.url);
     const form = new FormData();
     form.append('file', await file.blob(), attachment.name);
@@ -79,5 +115,5 @@ export function createClient(contextPath: string) {
     });
   }
 
-  return { read, list, verifySourceAccess, attachments, create, copyAttachment };
+  return { read, list, pageUrl, update, verifySourceAccess, attachments, create, copyAttachment };
 }

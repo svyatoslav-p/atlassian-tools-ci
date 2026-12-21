@@ -6,6 +6,7 @@ function fixture() {
   class Element extends EventTarget {
     style = {}; children = []; isConnected = false;
     append(...nodes) { for (const node of nodes) { this.children.push(node); node.isConnected = true; } }
+    prepend(node) { this.children.unshift(node); node.isConnected = true; }
     attachShadow() { this.shadowRoot = new Element(); return this.shadowRoot; }
     remove() { this.isConnected = false; }
     setAttribute() {}
@@ -23,9 +24,17 @@ function fixture() {
     count.starts[id]++; return () => { count.stops[id]++; };
   } }));
   const origin = 'http://example.com:8095';
+  const timeouts = new Map();
+  let nextTimeout = 0;
   const { startApp } = loadTs('src/core/app.ts', { globals: {
     window, document, location: { origin }, setInterval: () => ++count.intervals,
     clearInterval: (id) => { if (id !== undefined) count.cleared++; },
+    setTimeout: (callback) => {
+      const id = ++nextTimeout;
+      timeouts.set(id, callback);
+      return id;
+    },
+    clearTimeout: (id) => timeouts.delete(id),
   }, imports: {
     './bridge': { onBridge: (callback) => { receive = callback; return () => { count.unsubscribed++; }; }, postBridge() {} },
     './registry': { features }, './theme': { THEME_CSS: '', watchTheme: () => {
@@ -50,7 +59,7 @@ function fixture() {
     button.dispatchEvent(new Event('click'));
     return menu;
   };
-  return { startApp, dispose, send, count, window, document, origin, features, openMenu };
+  return { startApp, dispose, send, receive, count, window, document, origin, features, openMenu, timeouts };
 }
 
 test('приложение проверяет точный origin и не пересоздаёт модули при изменении адресов', () => {
@@ -224,4 +233,65 @@ test('наблюдатель темы отключается явной функ
   assert.equal(host.theme, 'dark'); assert.equal(connected, true);
   current = 'light'; callback(); assert.equal(host.theme, 'light');
   stop(); assert.equal(connected, false); assert.equal(disconnects, 1);
+});
+
+test('скрытая вкладка приостанавливает опрос и при показе сразу подхватывает новый редактор', () => {
+  const f = fixture();
+  const hide = (hidden) => {
+    f.document.hidden = hidden;
+    f.document.dispatchEvent(new Event('visibilitychange'));
+  };
+  try {
+    f.send();
+    hide(true);
+    assert.equal(f.count.cleared, 1);
+    f.window.tinymce.activeEditor = { initialized: true, getDoc: () => ({}) };
+    f.send();
+    assert.equal(f.count.intervals, 1);
+    hide(false);
+    assert.equal(f.count.intervals, 2);
+    assert.equal(f.count.starts.panel, 2);
+    assert.equal(f.count.stops.panel, 1);
+    f.send({ enabled: false });
+    hide(true);
+    hide(false);
+    assert.equal(f.count.intervals, 2);
+  } finally { f.dispose(); }
+});
+
+test('сигнал приостановки без настроек отключает приложение до следующего разрешения', () => {
+  const f = fixture();
+  try {
+    f.send();
+    f.receive({ type: 'suspend' });
+    assert.equal(f.count.stops.panel, 1);
+    assert.equal(f.count.cleared, 1);
+    assert.equal(f.document.documentElement.children[0].isConnected, false);
+    f.send();
+    assert.equal(f.count.starts.panel, 2);
+    assert.equal(f.count.intervals, 2);
+  } finally { f.dispose(); }
+});
+
+test('индикатор долгой операции остаётся после истечения обычного уведомления и закрывается явно', () => {
+  const f = fixture();
+  let context;
+  f.features[0].actions = [{ id: 'create', title: 'Создать версию', mode: 'any', run(ctx) { context = ctx; } }];
+  try {
+    f.send();
+    f.openMenu().children[0].dispatchEvent(new Event('click'));
+    const progress = context.showProgress('Ищем исходную версию…');
+    const notifications = context.root.children[2];
+    const status = notifications.children[0];
+    assert.equal(f.timeouts.size, 0);
+    context.notify('Обычное уведомление');
+    const expire = [...f.timeouts.values()][0];
+    expire();
+    progress.update('Переносим вложения… 1 из 2');
+    assert.equal(notifications.children[0], status);
+    assert.equal(status.textContent, 'Переносим вложения… 1 из 2');
+    assert.equal(status.isConnected, true);
+    progress.close();
+    assert.equal(status.isConnected, false);
+  } finally { f.dispose(); }
 });

@@ -32,13 +32,14 @@ test('общая приостановка сохраняется отдельн�
   assert.equal(normalizeSettings({}, [feature]).enabled, true);
   const settings = normalizeSettings({ enabled: false, features: { panel: { enabled: true, values: {} } } }, [feature]);
   assert.equal(settings.enabled, false); assert.equal(settings.features.panel.enabled, true);
-  let saved;
   const { saveSettings } = loadTs('src/core/storage.ts', { globals: {
-    chrome: { storage: { local: { set: async (value) => { saved = value; } } } },
+    chrome: { runtime: { sendMessage: async (message) => {
+      assert.equal(message.type, 'settings-change');
+      assert.deepEqual({ ...message.change }, { kind: 'enabled', enabled: false });
+      return { ok: true };
+    } } },
   }, imports: { './definitions': { definitions: [feature] } } });
-  await saveSettings(settings);
-  assert.equal(saved.settings.enabled, false);
-  assert.equal(saved.settings.features.panel.enabled, true);
+  await saveSettings({ kind: 'enabled', enabled: settings.enabled });
 });
 
 test('адреса нормализуются и не включают учётные данные, wildcard и другой протокол', () => {
@@ -89,12 +90,12 @@ test('регистрация не меняется при настройке ц�
   const listeners = {};
   const event = (name) => ({ addListener: (callback) => { listeners[name] = callback; } });
   let registered = [];
-  let registrations = 0, removals = 0;
+  let registrations = 0, removals = 0, checks = 0;
   const state = { hosts: ['https://example.com'] };
   const chrome = {
     permissions: { contains: async () => true, onAdded: event('permissionAdded'), onRemoved: event('permissionRemoved') },
     scripting: {
-      getRegisteredContentScripts: async () => registered,
+      getRegisteredContentScripts: async () => { checks++; return registered; },
       registerContentScripts: async (scripts) => { registered = scripts; registrations++; },
       unregisterContentScripts: async () => { registered = []; removals++; },
     },
@@ -109,10 +110,13 @@ test('регистрация не меняется при настройке ц�
   const flush = async () => { for (let i = 0; i < 5; i++) await new Promise(setImmediate); };
   listeners.startup(); await flush();
   assert.equal(registrations, 1);
-  listeners.storage({ settings: {} }, 'local'); await flush();
+  listeners.storage({ settings: { oldValue: state, newValue: { ...state, features: { color: 'red' } } } }, 'local');
+  await flush();
+  assert.equal(checks, 1);
   assert.equal(registrations, 1); assert.equal(removals, 0);
+  const oldValue = { ...state };
   state.hosts = [];
-  listeners.storage({ settings: {} }, 'local'); await flush();
+  listeners.storage({ settings: { oldValue, newValue: state } }, 'local'); await flush();
   assert.equal(registered.length, 0); assert.equal(removals, 1);
 });
 

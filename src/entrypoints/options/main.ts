@@ -4,6 +4,7 @@ import { definitions } from '../../core/definitions';
 import { hostToPattern, normalizeHost } from '../../core/settings';
 import { loadSettings, onSettingsChanged, saveSettings } from '../../core/storage';
 import { availableUpdate, readUpdateState, UPDATE_AUTO_CHECK_KEY, UPDATE_PERMISSION, UPDATE_STATE_KEY } from '../../core/update-source';
+import type { SettingsChange } from '../../core/settings-changes';
 import type { FeatureDefinition, SettingField, Settings } from '../../core/types';
 import { createUpdateInstaller } from './install-update';
 
@@ -38,14 +39,19 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text 
   return node;
 }
 
-async function save() {
+async function save(change: SettingsChange) {
   try {
-    await saveSettings(settings);
+    await saveSettings(change);
     saveError.hidden = true;
+    return true;
   } catch (error) {
     saveError.textContent = 'Не удалось сохранить настройки. Повторите изменение.';
     saveError.hidden = false;
     console.error('[Confluence Tools CI] Ошибка сохранения', error);
+    settings = await loadSettings();
+    renderFeatures();
+    await renderHosts();
+    return false;
   }
 }
 
@@ -108,13 +114,7 @@ async function renderHosts() {
     }
     const remove = el('button', '', 'Удалить');
     remove.addEventListener('click', async () => {
-      settings.hosts = settings.hosts.filter((h) => h !== host);
-      await save();
-      // Доступ отзываем, только если этим же хостом не пользуется другой адрес из списка.
-      if (!settings.hosts.some((h) => hostToPattern(h) === origins[0])) {
-        await chrome.permissions.remove({ origins });
-      }
-      await renderHosts();
+      await save({ kind: 'remove-host', host });
     });
     item.append(remove);
     list.append(item);
@@ -130,8 +130,7 @@ hostForm.addEventListener('submit', async (event) => {
   if (settings.hosts.includes(host)) return showHostError('Этот адрес уже есть в списке.');
   // Запрос разрешения должен идти сразу по действию пользователя, до других await.
   const granted = await chrome.permissions.request({ origins: [hostToPattern(host)] });
-  settings.hosts.push(host);
-  await save();
+  if (!await save({ kind: 'add-host', host })) return;
   hostInput.value = '';
   if (!granted) showHostError('Адрес добавлен, но доступ не выдан — нажмите «Выдать доступ».');
   await renderHosts();
@@ -224,6 +223,10 @@ autoCheckUpdates.addEventListener('change', async () => {
 
 function renderField(feature: FeatureDefinition, field: SettingField): HTMLElement[] {
   const values = settings.features[feature.id].values;
+  function saveField() {
+    const value = values[field.key];
+    return save({ kind: 'field', id: feature.id, key: field.key, value: value === field.default ? null : value });
+  }
   const label = el('label', '', field.label);
   let control: HTMLElement;
   let fieldInput: HTMLInputElement;
@@ -252,14 +255,14 @@ function renderField(feature: FeatureDefinition, field: SettingField): HTMLEleme
       }
       values[field.key] = hotkey;
       show();
-      await save();
+      await saveField();
     });
     const clear = el('button', '', 'Сбросить');
     clear.title = 'Отключить сочетание';
     clear.addEventListener('click', async () => {
       values[field.key] = '';
       show();
-      await save();
+      await saveField();
     });
     fieldInput = input;
     control = el('div', 'hotkey');
@@ -271,7 +274,7 @@ function renderField(feature: FeatureDefinition, field: SettingField): HTMLEleme
     input.checked = values[field.key] === 'true';
     input.addEventListener('change', async () => {
       values[field.key] = String(input.checked);
-      await save();
+      await saveField();
       // От флажка может зависеть вид других настроек.
       if (feature.settings.some((f) => f.enabledBy === field.key)) renderFeatures();
     });
@@ -283,7 +286,7 @@ function renderField(feature: FeatureDefinition, field: SettingField): HTMLEleme
     input.value = values[field.key];
     input.addEventListener('change', async () => {
       values[field.key] = input.value;
-      await save();
+      await saveField();
     });
     fieldInput = input;
     control = input;
@@ -293,7 +296,7 @@ function renderField(feature: FeatureDefinition, field: SettingField): HTMLEleme
     input.value = values[field.key];
     input.addEventListener('change', async () => {
       values[field.key] = input.value;
-      await save();
+      await saveField();
     });
     fieldInput = input;
     control = input;
@@ -351,7 +354,7 @@ function renderFeatures() {
         if (!radio.checked) return;
         state.enabled = enabled;
         fields.classList.toggle('disabled', !enabled);
-        await save();
+        await save({ kind: 'feature', id: feature.id, enabled });
       });
       label.append(radio, text);
       switches.append(label);
@@ -363,7 +366,7 @@ function renderFeatures() {
       reset.title = 'Вернуть все настройки этого модуля к значениям по умолчанию';
       reset.addEventListener('click', async () => {
         for (const field of feature.settings) state.values[field.key] = field.default;
-        await save();
+        await save({ kind: 'reset', id: feature.id });
         renderFeatures();
       });
       box.append(reset);

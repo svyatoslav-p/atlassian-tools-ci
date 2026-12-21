@@ -66,6 +66,7 @@ export interface FeatureContext {
    */
   root: ShadowRoot;
   notify(message: string, kind?: NotifyKind): void;
+  showProgress(message: string): { update(message: string): void; close(): void };
 }
 
 /** Пункт плавающего меню. */
@@ -112,4 +113,3 @@ export interface Settings {
   hosts: string[];
   features: Record<string, FeatureState>;
 }
-

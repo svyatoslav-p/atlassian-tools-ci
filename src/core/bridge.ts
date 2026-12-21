@@ -7,6 +7,7 @@ const TAG = 'confluence-ext';
 export type BridgeMessage =
   | { type: 'get-settings' }
   | { type: 'settings'; settings: Settings }
+  | { type: 'suspend' }
   | { type: 'open-options' }
   | { type: 'extension-reloaded' };
 
@@ -26,6 +27,7 @@ export function onBridge(callback: (message: BridgeMessage) => void): () => void
         }
         break;
       case 'get-settings':
+      case 'suspend':
       case 'open-options':
       case 'extension-reloaded':
         callback({ type: message.type });

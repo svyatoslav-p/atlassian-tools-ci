@@ -1,7 +1,8 @@
 // Подключение скриптов к разрешённым хостам; очередь исключает гонки регистрации.
 import { defineBackground } from '#imports';
-import { hostToPattern, isRecord, STORAGE_KEY } from '../core/settings';
+import { hostToPattern, isRecord, normalizeHosts, STORAGE_KEY } from '../core/settings';
 import { loadHosts } from '../core/storage';
+import { setupSettingsChanges } from '../core/settings-changes';
 import { setupUpdateChecks } from '../core/updates';
 
 const BRIDGE_ID = 'confluence-ext-bridge';
@@ -30,6 +31,7 @@ async function syncContentScripts(): Promise<void> {
 
 export default defineBackground(() => {
   setupUpdateChecks();
+  setupSettingsChanges();
   let queue: Promise<void> = Promise.resolve();
   const sync = () => {
     queue = queue.then(syncContentScripts).catch((error) => console.error('[Confluence Tools CI]', error));
@@ -45,7 +47,11 @@ export default defineBackground(() => {
   chrome.permissions.onAdded.addListener(sync);
   chrome.permissions.onRemoved.addListener(sync);
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === 'local' && changes[STORAGE_KEY]) sync();
+    const change = changes[STORAGE_KEY];
+    if (area !== 'local' || !change) return;
+    const before = normalizeHosts(change.oldValue?.hosts);
+    const after = normalizeHosts(change.newValue?.hosts);
+    if (JSON.stringify(before) !== JSON.stringify(after)) sync();
   });
   chrome.runtime.onMessage.addListener((message: unknown, sender) => {
     if (sender.id === chrome.runtime.id && isRecord(message) && message.type === 'open-options') openOptions();

@@ -4,14 +4,24 @@ const matchesText = (left: string, right: string) => normalize(left).toLocaleLow
 export const text = (node: Element) => normalize(node.textContent ?? '');
 export const escapeXml = (value: string) => value.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[c]!);
 
+// Частые HTML-сущности Confluence. Исходные фрагменты для записи берутся из source.
+const STORAGE_DOCTYPE = '<!DOCTYPE root [' +
+  '<!ENTITY nbsp "&#160;"><!ENTITY copy "&#169;"><!ENTITY reg "&#174;"><!ENTITY trade "&#8482;">' +
+  '<!ENTITY ndash "&#8211;"><!ENTITY mdash "&#8212;"><!ENTITY hellip "&#8230;">' +
+  '<!ENTITY laquo "&#171;"><!ENTITY raquo "&#187;"><!ENTITY bull "&#8226;">' +
+  ']>';
+
 /** XML нужен для макросов ac:/ri:. Диапазоны позволяют менять только нужную строку,
  * сохраняя исходную разметку всей остальной страницы, включая CDATA и макросы. */
 export function parseStorage(source: string) {
-  if (/<!DOCTYPE|<!ENTITY/i.test(source)) throw new Error('Неподдерживаемая разметка страницы.');
+  // В образцах кода внутри CDATA и комментариях объявления являются обычным текстом.
+  for (const token of source.matchAll(/<!\[CDATA\[[\s\S]*?\]\]>|<!--[\s\S]*?-->|<!DOCTYPE|<!ENTITY/gi)) {
+    if (/^<!(DOCTYPE|ENTITY)/i.test(token[0])) throw new Error('Неподдерживаемая разметка страницы.');
+  }
   const doc = new DOMParser().parseFromString(
-    '<!DOCTYPE root [<!ENTITY nbsp "&#160;">]><root xmlns:ac="http://atlassian.com/content" xmlns:ri="http://atlassian.com/resource/identifier">' + source + '</root>', 'application/xml');
+    STORAGE_DOCTYPE + '<root xmlns:ac="http://atlassian.com/content" xmlns:ri="http://atlassian.com/resource/identifier">' + source + '</root>', 'application/xml');
   if (doc.querySelector('parsererror')) throw new Error('Не удалось разобрать разметку страницы.');
-  const elements = [...doc.documentElement.getElementsByTagName('*')];
+  const elements = [...doc.documentElement.querySelectorAll('*')];
   const spans = new Map<Element, { start: number; end: number; openEnd: number; close: number }>();
   const stack: Element[] = [];
   let index = 0;
@@ -48,17 +58,18 @@ export function cells(row: Element, count: number) {
 }
 
 export function findTable(doc: Document, heading: string, headers: string[]) {
-  const candidates = [...doc.getElementsByTagName('table')].filter((table) => {
-    // Ближайший предшествующий заголовок, не принадлежащий вложенной таблице.
-    let previousHeading = '';
-    for (const node of doc.documentElement.getElementsByTagName('*')) {
-      if (node === table) break;
-      if (/^h[1-6]$/.test(node.tagName) && !node.closest('table')) previousHeading = text(node);
+  const candidates: Element[] = [];
+  let previousHeading = '';
+  for (const node of doc.querySelectorAll('h1,h2,h3,h4,h5,h6,table')) {
+    if (node.tagName !== 'table') {
+      if (heading && !node.closest('table')) previousHeading = text(node);
+      continue;
     }
-    const first = rows(table)[0];
-    return (!heading || matchesText(previousHeading, heading)) && first &&
-      [...first.children].length === headers.length && [...first.children].every((cell, i) => matchesText(text(cell), headers[i]));
-  });
+    if (heading && !matchesText(previousHeading, heading)) continue;
+    const first = node.getElementsByTagName('tr')[0];
+    if (!first || first.closest('table') !== node || first.children.length !== headers.length) continue;
+    if ([...first.children].every((cell, i) => matchesText(text(cell), headers[i]))) candidates.push(node);
+  }
   if (candidates.length !== 1) throw new Error(`Ожидается одна таблица${heading ? ` под заголовком «${heading}»` : ''} с колонками: ${headers.join(', ')}. Найдено: ${candidates.length}.`);
   return candidates[0];
 }
