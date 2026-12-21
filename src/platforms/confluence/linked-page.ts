@@ -9,8 +9,9 @@ export interface LinkedPage {
 
 type PageReference = { id: string } | { space: string; title: string };
 
-export function hasVersionTag(title: string): boolean {
-  return /^\s*\[v\d+(?:\.\d+)*\]\s*\S/i.test(title);
+export function hasLeadingTag(title: string): boolean {
+  const tag = title.match(/^\s*\[([^\]\r\n]+)\]/)?.[1];
+  return Boolean(tag?.trim());
 }
 
 export function linkedPageReference(url: URL, base: string, linkedId: string | null): PageReference | null {

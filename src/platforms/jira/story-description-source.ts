@@ -1,7 +1,7 @@
 import { activeSite, findSite, hostToPattern } from '../../core/services';
 import { isRecord } from '../../core/settings';
 import type { Settings } from '../../core/types';
-import { hasVersionTag, linkedPageReference, readLinkedPage, type LinkedPage } from '../confluence/linked-page';
+import { hasLeadingTag, linkedPageReference, readLinkedPage, type LinkedPage } from '../confluence/linked-page';
 import { isStoryType } from './context';
 
 type SourceSettings = Pick<Settings, 'enabled' | 'services'>;
@@ -55,7 +55,7 @@ async function resolveMention(mention: Mention, services: Settings['services'], 
   const site = findSite(mention.href, services);
   if (site?.platform !== 'confluence' && !mention.isConfluence) return {};
 
-  const fallback = hasVersionTag(mention.title) ? { title: mention.title, url: mention.href } : undefined;
+  const fallback = hasLeadingTag(mention.title) ? { title: mention.title, url: mention.href } : undefined;
   const unmatched = { page: fallback, unreadable: includeDescriptions || !fallback };
   if (site?.platform !== 'confluence') return unmatched;
   const reference = linkedPageReference(new URL(mention.href), site.base, mention.pageId);
@@ -65,7 +65,7 @@ async function resolveMention(mention: Mention, services: Settings['services'], 
   let page: LinkedPage | undefined = fallback;
   try {
     const source = await readLinkedPage(site.base, reference, includeDescriptions && !!fallback, signal);
-    if (!hasVersionTag(source.title)) return {};
+    if (!hasLeadingTag(source.title)) return {};
     page = { title: source.title, url: site.base + '/pages/viewpage.action?pageId=' + source.id };
     if (!includeDescriptions) return { page };
     page.storage = source.storage ?? (fallback ? undefined :

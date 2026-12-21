@@ -21,7 +21,7 @@ async function copyDailyGoal({ site, root, values, notify, signal }: FeatureCont
   const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(10000)]);
   const text = readIssueForDailyGoal(site.base, key, requestSignal).then(({ epicName, summary }) => {
     checkCurrent();
-    const goal = number + ' ' + epicName + ': ' + summary;
+    const goal = '- ' + number + ' ' + epicName + ': ' + summary;
     return values.descriptionSuffix ? goal + '\n' + values.descriptionSuffix : goal;
   });
   try {

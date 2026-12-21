@@ -43,7 +43,7 @@ async function copyStoryDescription({ site, root, values, notify, showProgress, 
     if (!pages.length) {
       throw new NoLinkedPagesError(unreadable
         ? 'Не удалось проверить связанные страницы. Проверьте адрес Confluence и вход в него.'
-        : 'В истории нет связанных страниц Confluence с тегом версии.');
+        : 'В истории нет связанных страниц Confluence с тегом в начале названия.');
     }
     const { clipboard, unreadableDescriptions } = formatStoryDescription(pages);
     incomplete = unreadable + unreadableDescriptions;
@@ -79,7 +79,7 @@ export default {
   actions: [{
     id: 'copy-story-description',
     title: definition.title,
-    description: 'Копирует в буфер обмена текст с описанием на основе прикреплённых страниц Confluence, у которых есть тег версии. Страницы, у которых в названии есть «Требования к UI», идут в раздел Frontend, остальные в раздел Backend.',
+    description: 'Копирует в буфер обмена описание по связанным страницам Confluence с тегом в квадратных скобках в начале названия. Страницы с «Требования UI» или «Требования к UI» в названии идут в раздел Frontend, остальные в Backend.',
     requiresTrustedClick: true,
     mode: 'view',
     visible: (_, site) => !!currentStoryKey(site),

@@ -13,6 +13,8 @@ const settings = { enabled: true, services: {
 const href = (id) => confluence + '/pages/viewpage.action?pageId=' + id;
 const title = '[v1.5] Описание API & <элемент>';
 const uiTitle = '[v2.1] Требования к UI';
+const taggedTitle = '[Согласовано] Описание интеграции';
+const airportUiTitle = '[v.1.0] Представители авиакомпаний в аэропортах. Требования UI. Справочники ЕПП';
 const tasks = '<h2>Задачи</h2><table><tbody><tr><th>Story</th><th>Описание</th></tr>' +
   '<tr><td>TEAM-88</td><td><p>Первый &amp; второй</p><p>Следующая строка<br />Продолжение</p></td></tr>' +
   '<tr><td>TEAM-90</td><td>Отдельное описание</td></tr><tr><td>TEAM-91</td><td> </td></tr></tbody></table>' +
@@ -21,7 +23,9 @@ const tasks = '<h2>Задачи</h2><table><tbody><tr><th>Story</th><th>Опис
 function fixture({ type = 'История', deny = false } = {}) {
   const requests = [];
   const pages = new Map([
-    ['101', { title, value: tasks }], ['102', { title: uiTitle }], ['103', { title: 'Нет тега версии' }],
+    ['101', { title, value: tasks }], ['102', { title: uiTitle }],
+    ['103', { title: 'Описание без начального тега [БТ]' }], ['104', { title: taggedTitle }],
+    ['105', { title: airportUiTitle }], ['106', { title: '[] Пустой тег' }],
   ]);
   const mention = (url, name = 'Page') => ({
     application: { type: 'com.atlassian.confluence' }, relationship: 'mentioned in', object: { url, title: name },
@@ -38,7 +42,9 @@ function fixture({ type = 'История', deny = false } = {}) {
       }
       if (url.pathname === '/jira/rest/api/2/issue/' + history + '/remotelink') {
         return Response.json([
-          mention(href('101')), mention(href('102').replace('viewpage.action', 'view.action'), uiTitle), mention(href('103')), mention(href('101')),
+          mention(href('101')), mention(href('102').replace('viewpage.action', 'view.action'), uiTitle),
+          mention(href('103')), mention(href('104'), taggedTitle), mention(href('105')), mention(href('106')),
+          mention(href('101')),
           mention('https://wiki.example.test:8091/confluence/pages/viewpage.action?pageId=404'),
           mention('https://wiki.example.test:8090/admin'),
           { ...mention(href('606')), relationship: 'relates to' },
@@ -60,13 +66,13 @@ function fixture({ type = 'История', deny = false } = {}) {
   ) };
 }
 
-test('чтение включает только версии Confluence, сверяет порт и путь и не дублирует страницы', async () => {
+test('чтение включает страницы Confluence с непустым начальным тегом, сверяет порт и путь и устраняет дубли', async () => {
   const { requests, run } = fixture();
   const result = await run(true);
-  assert.deepEqual(Array.from(result.pages, (item) => item.title), [title, uiTitle]);
+  assert.deepEqual(Array.from(result.pages, (item) => item.title), [title, uiTitle, taggedTitle, airportUiTitle]);
   assert.equal(result.pages[0].storage, tasks);
   assert.equal(result.pages[0].url, href('101'));
-  assert.equal(result.unreadable, 3);
+  assert.equal(result.unreadable, 5);
   assert.equal(requests.filter((url) => url.endsWith('/101?expand=body.storage')).length, 1);
   assert.equal(requests.some((url) => url.includes(':8091') || url.endsWith('/admin') || url.startsWith('https://git.')), false);
 });
@@ -74,12 +80,12 @@ test('чтение включает только версии Confluence, све
 test('без настройки описаний читаются только заголовки; без доступа известная ссылка сохраняется', async () => {
   const { requests, run } = fixture();
   const result = await run(false);
-  assert.equal(result.pages.length, 2);
+  assert.equal(result.pages.length, 4);
   assert.ok(result.pages.every((page) => page.storage === undefined));
   assert.ok(requests.every((url) => !url.includes('expand=body.storage')));
   const denied = fixture({ deny: true });
   const partial = await denied.run(true);
-  assert.deepEqual(Array.from(partial.pages, (page) => page.title), [uiTitle]);
+  assert.deepEqual(Array.from(partial.pages, (page) => page.title), [uiTitle, taggedTitle]);
   assert.equal(denied.requests.length, 2);
 });
 
@@ -98,10 +104,19 @@ test('буфер содержит Backend и Frontend с отдельной ну
     globals: { DOMParser, document },
   });
   assert.deepEqual(Array.from(readTaskDescriptions(tasks)), ['Первый & второй\nСледующая строка\nПродолжение', 'Отдельное описание']);
-  const result = formatStoryDescription([{ url: href('102'), title: uiTitle }, { url: href('101'), title, storage: tasks }]);
+  const result = formatStoryDescription([
+    { url: href('102'), title: uiTitle },
+    { url: href('101'), title, storage: tasks },
+    { url: href('105'), title: airportUiTitle },
+    { url: href('104'), title: taggedTitle },
+  ]);
   const { document: pasted } = parseHTML('<html><body>' + result.clipboard.html + '</body></html>');
   assert.deepEqual([...pasted.querySelectorAll('p > strong')].map((node) => node.textContent), ['Backend', 'Frontend']);
-  assert.deepEqual([...pasted.querySelectorAll('ol > li > a')].map((node) => node.getAttribute('href')), [href('101'), href('102')]);
+  const lists = [...pasted.querySelectorAll('ol')];
+  assert.deepEqual(lists.map((list) => [...list.querySelectorAll('a')].map((link) => link.getAttribute('href'))), [
+    [href('101'), href('104')], [href('102'), href('105')],
+  ]);
+  assert.deepEqual([...lists[1].querySelectorAll('a')].map((link) => link.textContent), [uiTitle, airportUiTitle]);
   assert.equal(pasted.querySelector('ol > li > a').textContent, title);
   const firstItem = pasted.querySelector('ol > li');
   assert.equal(firstItem.querySelectorAll('ol, ul').length, 0);
@@ -112,7 +127,7 @@ test('буфер содержит Backend и Frontend с отдельной ну
   assert.ok(result.clipboard.text.includes('|' + href('101') + ']' + breakMarker +
     ['Первый & второй', 'Следующая строка', 'Продолжение', 'Отдельное описание']
       .map((line) => '\u200B> ' + line).join(breakMarker)));
-  assert.equal(result.clipboard.text.split('\n').filter((line) => line.startsWith('#')).length, 2);
+  assert.equal(result.clipboard.text.split('\n').filter((line) => line.startsWith('#')).length, 4);
   assert.ok(result.clipboard.text.includes('\n\n*Frontend*\n# ['));
   assert.equal(formatStoryDescription([{ url: href('102'), title: uiTitle }]).clipboard.text.includes('Backend'), false);
 });

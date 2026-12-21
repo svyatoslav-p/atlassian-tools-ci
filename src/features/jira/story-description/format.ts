@@ -64,7 +64,7 @@ export function formatStoryDescription(pages: LinkedPage[]): {
       try { descriptions = readTaskDescriptions(page.storage); }
       catch { unreadableDescriptions++; }
     }
-    const group = /требования\s+к\s+ui/i.test(page.title) ? 'Frontend' : 'Backend';
+    const group = /требования\s+(?:к\s+)?ui/i.test(page.title) ? 'Frontend' : 'Backend';
     groups[group].push({ ...page, descriptions });
   }
 

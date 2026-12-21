@@ -2,7 +2,7 @@
   "name": "atlassian-tools-ci",
   "description": "Модульное расширение Chrome с инструментами для Confluence и Jira Data Center",
   "private": true,
-  "version": "0.2.1",
+  "version": "0.2.2",
   "downloadUrl": "https://github.com/svyatoslav-p/atlassian-tools-ci/releases",
   "type": "module",
   "scripts": {

@@ -54,7 +54,7 @@ test('Цель дня копирует обычный текст с дополн
   assert.deepEqual(requests[0], [
     base + '/rest/agile/1.0/issue/PLAT2-24394?fields=summary%2Cepic&updateHistory=false', 'same-origin', 'error',
   ]);
-  const goal = '24394 СПП_ПРОД: Пассажиры на борту. Приоритизация источников между ЕИР/LDM';
+  const goal = '- 24394 СПП_ПРОД: Пассажиры на борту. Приоритизация источников между ЕИР/LDM';
   assert.deepEqual(writes, [{ 'text/plain': goal }]);
   ctx.values.descriptionSuffix = '   - Ознакомиться с БТ\n  - (при необходимости доуточнить БТ)\n\n  - Оценить объём задачи\n  - Приступить к выполнению задачи\n';
   await action.run(ctx);

@@ -4,7 +4,7 @@ export default {
   id: 'jira-story-description',
   platform: 'jira',
   title: 'Копировать в буфер описание для истории',
-  description: 'Собирает связанные страницы Confluence с тегом версии в разделы Backend и Frontend.',
+  description: 'Собирает связанные страницы Confluence с тегом в начале названия в разделы Backend и Frontend.',
   settings: [
     { key: 'includeDescriptions', label: 'Добавлять описание', type: 'boolean', default: 'true' },
   ],
