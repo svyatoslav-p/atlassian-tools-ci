@@ -12,7 +12,7 @@ const ISSUE_KEY = /^[A-Z][A-Z0-9_]*-\d+$/i;
 export function jiraPage(href: URL, base: string, doc?: Document): JiraPage {
   if (!matchesBase(href, base)) return { kind: 'other' };
   const path = href.pathname.slice(new URL(base).pathname.replace(/\/$/, '').length);
-  const standaloneKey = path.match(/^\/browse\/([^/]+)\/?$/)?.[1];
+  const standaloneKey = path.match(/^\/(?:browse|projects\/[^/]+\/issues)\/([^/]+)\/?$/i)?.[1];
   const board = /\/(?:RapidBoard\.jspa|ViewBoard\.jspa|boards)(?:\/|$)/i.test(path);
   const search = /^\/issues(?:\/|$)/i.test(path);
   const project = /^\/(?:projects|browse)(?:\/|$)/i.test(path);
@@ -23,4 +23,9 @@ export function jiraPage(href: URL, base: string, doc?: Document): JiraPage {
   if (search) return { kind: 'search' };
   if (project) return { kind: 'project' };
   return { kind: 'other' };
+}
+
+export function isStoryType(name: string): boolean {
+  const value = name.trim().toLowerCase();
+  return value === 'история' || value === 'story';
 }

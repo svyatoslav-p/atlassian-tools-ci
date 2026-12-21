@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { loadTs } from './load-ts.mjs';
 
-const source = 'https://api.github.com/repos/svyatoslav-p/confluence-tools-ci/releases/latest';
+const source = 'https://api.github.com/repos/svyatoslav-p/atlassian-tools-ci/releases/latest';
 const permission = 'https://api.github.com/*';
 const { parseVersion, compareVersions, availableUpdate } = loadTs('src/core/update-source.ts');
 
@@ -17,15 +17,35 @@ test('popup использует только результат проверк�
   }
 });
 
-function release(version = '0.2.0') {
+function release(version = '0.2.0', prefix = 'atlassian-tools-ci-chrome') {
   const tag_name = 'v' + version;
-  const name = 'confluence-tools-ci-chrome-' + version + '.zip';
+  const name = prefix + '-' + version + '.zip';
   return {
     tag_name, draft: false, prerelease: false,
     assets: [{ name, state: 'uploaded', size: 100, digest: 'sha256:' + 'a'.repeat(64),
-      browser_download_url: 'https://github.com/svyatoslav-p/confluence-tools-ci/releases/download/' + tag_name + '/' + name }],
+      browser_download_url: 'https://github.com/svyatoslav-p/atlassian-tools-ci/releases/download/' + tag_name + '/' + name }],
   };
 }
+
+test('проверка предпочитает новый ZIP и принимает прежнее имя архива по новому адресу', async () => {
+  const preferred = release();
+  const legacy = release('0.2.0', 'confluence-tools-ci-chrome');
+  let payload = preferred;
+  const { fetchChromeRelease } = loadTs('src/core/update-source.ts', { globals: {
+    AbortSignal,
+    fetch: async (url, options) => {
+      assert.equal(url, source);
+      assert.equal(options.redirect, 'error');
+      return Response.json(payload);
+    },
+  } });
+  payload = { ...preferred, assets: [...legacy.assets, ...preferred.assets] };
+  assert.equal((await fetchChromeRelease()).url, preferred.assets[0].browser_download_url);
+  payload = legacy;
+  assert.equal((await fetchChromeRelease()).url, legacy.assets[0].browser_download_url);
+  legacy.assets[0].browser_download_url = legacy.assets[0].browser_download_url.replace('/atlassian-tools-ci/', '/confluence-tools-ci/');
+  assert.equal(await fetchChromeRelease(), null);
+});
 
 function fixture() {
   const data = {};

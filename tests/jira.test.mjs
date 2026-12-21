@@ -42,7 +42,8 @@ test('Цель дня копирует обычный текст с дополн
   } });
   const ctx = { site, root: { host: { isConnected: true } }, values: { descriptionSuffix: '' },
     notify(message, kind) { notices.push({ message, kind }); }, signal: new AbortController().signal };
-  assert.deepEqual(Array.from(feature.actions, ({ title }) => title), ['Цель дня']);
+  assert.equal(feature.title, 'Копировать в буфер цель дня');
+  assert.deepEqual(Array.from(feature.actions, ({ title }) => title), [feature.title]);
   const [action] = feature.actions;
   assert.match(action.description, /вставки в таблицу с целями дня/);
   assert.equal(feature.setupPage, undefined);

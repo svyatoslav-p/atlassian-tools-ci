@@ -60,6 +60,10 @@ test('каждый продукт загружает только свои ре�
   assert.ok(jira.includes('/rest/agile/1.0/issue/'));
   assert.ok(!jira.includes('st-toolbar'));
   assert.ok(!jira.includes('tinymce'));
+  assert.ok(read('background.js').includes('/remotelink'));
+  for (const file of ['app.js', 'jira-app.js', 'bridge.js']) {
+    assert.ok(!read(file).includes('/remotelink'), file);
+  }
   for (const file of ['app.js', 'background.js', 'bridge.js']) {
     assert.ok(!read(file).includes('/rest/agile/1.0/issue/'), file);
   }

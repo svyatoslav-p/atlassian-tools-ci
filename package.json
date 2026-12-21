@@ -1,9 +1,9 @@
 {
-  "name": "confluence-ext",
+  "name": "atlassian-tools-ci",
   "description": "Модульное расширение Chrome с инструментами для Confluence и Jira Data Center",
   "private": true,
   "version": "0.2.0",
-  "downloadUrl": "https://github.com/svyatoslav-p/confluence-tools-ci/releases",
+  "downloadUrl": "https://github.com/svyatoslav-p/atlassian-tools-ci/releases",
   "type": "module",
   "scripts": {
     "dev": "wxt",

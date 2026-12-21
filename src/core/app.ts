@@ -2,7 +2,7 @@
 import { onBridge, postBridge } from './bridge';
 import { matchesBase } from './services';
 import { THEME_CSS, watchTheme } from './theme';
-import type { Feature, FeatureContext, MenuAction, NotifyKind, PageMode, PageSettings, Platform, TinyEditor } from './types';
+import type { Feature, FeatureContext, MenuAction, NotificationAction, NotifyKind, PageMode, PageSettings, Platform, TinyEditor } from './types';
 
 interface AppOptions {
   platform: Platform;
@@ -70,6 +70,11 @@ const STYLE = `
     border-radius: 6px; font: 14px/1.4 Arial, sans-serif; overflow-wrap: anywhere;
     box-shadow: 0 4px 12px var(--ct-shadow);
   }
+  .toast-action {
+    display: block; margin-top: 8px; padding: 4px 10px;
+    border: 1px solid currentColor; border-radius: 4px;
+    background: transparent; color: inherit; font: inherit; cursor: pointer;
+  }
   .toast-progress { display: flex; align-items: center; gap: 10px; }
   .toast-progress::before {
     content: ''; box-sizing: border-box; width: 16px; height: 16px; flex: none;
@@ -129,14 +134,31 @@ export function startApp({ platform, features, isPage, editor: editorAdapter }: 
   // --- Уведомления ---
   let toast: HTMLElement | null = null;
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
-  function notify(message: string, kind: NotifyKind = 'info') {
+  function notify(message: string, kind: NotifyKind = 'info', action?: NotificationAction) {
     toast?.remove();
     clearTimeout(toastTimer);
     toast = document.createElement('div');
     toast.className = `toast toast-${kind}`;
     toast.textContent = message;
+    if (action) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'toast-action';
+      button.textContent = action.label;
+      button.addEventListener('click', (event) => {
+        if (!event.isTrusted || !pageActive() || button.disabled) return;
+        button.disabled = true;
+        void Promise.resolve().then(action.run).catch((error: unknown) => {
+          notify(error instanceof Error ? error.message : String(error), 'error');
+        });
+      });
+      toast.append(button);
+    }
     notifications.append(toast);
-    toastTimer = setTimeout(() => toast?.remove(), kind === 'error' ? 6000 : 3000);
+    toastTimer = setTimeout(() => {
+      toast?.remove();
+      toast = null;
+    }, action ? 15000 : kind === 'error' ? 6000 : 3000);
   }
 
   function showProgress(message: string) {
@@ -243,8 +265,8 @@ export function startApp({ platform, features, isPage, editor: editorAdapter }: 
       }
       for (const action of actions) {
         count++;
-        const item = menuItem(action.title, async () => {
-            if (disposed) return;
+        const item = menuItem(action.title, async (event) => {
+            if (disposed || (action.requiresTrustedClick && !event.isTrusted)) return;
             try {
               checkEditor();
               if (!actionAvailable(feature, action)) {
@@ -301,7 +323,7 @@ export function startApp({ platform, features, isPage, editor: editorAdapter }: 
     menu.append(separator, menuItem('Настройки…', () => postBridge({ type: 'open-options' })));
   }
 
-  function menuItem(title: string, run: () => void): HTMLElement {
+  function menuItem(title: string, run: (event: MouseEvent) => void): HTMLElement {
     const item = document.createElement('button');
     item.type = 'button';
     item.className = 'menu-item';
@@ -309,9 +331,9 @@ export function startApp({ platform, features, isPage, editor: editorAdapter }: 
     // preventDefault на mousedown сохраняет фокус и выделение в редакторе.
     // Пункты пересоздаются при открытии меню: их обработчики живут вместе с узлами.
     item.addEventListener('mousedown', (event) => event.preventDefault());
-    item.addEventListener('click', () => {
+    item.addEventListener('click', (event) => {
       menu.hidden = true;
-      run();
+      run(event);
     });
     return item;
   }

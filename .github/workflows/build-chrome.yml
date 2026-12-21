@@ -18,6 +18,7 @@ permissions:
 
 env:
   RELEASE_TAG: ${{ inputs.release_tag || (github.ref_type == 'tag' && github.ref_name) || '' }}
+  CHROME_ZIP_PREFIX: atlassian-tools-ci-chrome
 
 concurrency:
   group: ${{ github.workflow }}-${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || github.ref }}
@@ -67,10 +68,13 @@ jobs:
         id: package
         run: |
           version=$(node -p "require('./package.json').version")
+          package_name=$(node -p "require('./package.json').name")
+          wxt_zip=".output/${package_name}-${version}-chrome.zip"
           built_at=$(TZ=Europe/Moscow date '+%Y-%m-%d_%H-%M-%S-MSK')
-          filename="confluence-tools-ci-chrome-${version}-${built_at}.zip"
+          filename="${CHROME_ZIP_PREFIX}-${version}-${built_at}.zip"
           mkdir -p .output/artifact
-          cp ".output/confluence-ext-${version}-chrome.zip" ".output/artifact/${filename}"
+          cp "$wxt_zip" ".output/artifact/${filename}"
+          echo "wxt_zip=$wxt_zip" >> "$GITHUB_OUTPUT"
           echo "path=.output/artifact/${filename}" >> "$GITHUB_OUTPUT"
 
       - name: Upload Chrome ZIP
@@ -83,10 +87,12 @@ jobs:
 
       - name: Stage release ZIP
         if: env.RELEASE_TAG != ''
+        env:
+          WXT_ZIP: ${{ steps.package.outputs.wxt_zip }}
         run: |
           version=${RELEASE_TAG#v}
           mkdir -p .output/release
-          cp ".output/confluence-ext-${version}-chrome.zip" ".output/release/confluence-tools-ci-chrome-${version}.zip"
+          cp "$WXT_ZIP" ".output/release/${CHROME_ZIP_PREFIX}-${version}.zip"
 
       - name: Transfer release ZIP to publishing job
         if: env.RELEASE_TAG != ''
@@ -118,5 +124,5 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           version=${RELEASE_TAG#v}
-          filename="confluence-tools-ci-chrome-${version}.zip"
+          filename="${CHROME_ZIP_PREFIX}-${version}.zip"
           gh release create "$RELEASE_TAG" --verify-tag --generate-notes "release/${filename}"

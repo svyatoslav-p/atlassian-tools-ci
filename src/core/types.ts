@@ -54,6 +54,11 @@ export type PageMode = 'view' | 'editor';
 
 export type NotifyKind = 'info' | 'success' | 'error';
 
+export interface NotificationAction {
+  label: string;
+  run(): void | Promise<void>;
+}
+
 /** То, что каркас даёт модулю во время работы на странице. */
 export interface FeatureContext {
   /** Значения настроек модуля (с подставленными значениями по умолчанию). */
@@ -68,7 +73,7 @@ export interface FeatureContext {
    * между светлой и тёмной темой.
    */
   root: ShadowRoot;
-  notify(message: string, kind?: NotifyKind): void;
+  notify(message: string, kind?: NotifyKind, action?: NotificationAction): void;
   showProgress(message: string): { update(message: string): void; close(): void };
 }
 
@@ -78,6 +83,8 @@ export interface MenuAction {
   title: string;
   /** Текст справки по отдельной кнопке рядом с действием. */
   description?: string;
+  /** Для действий, которые читают связанный сервис, требуется настоящий жест пользователя. */
+  requiresTrustedClick?: boolean;
   /** В каком режиме страницы пункт доступен. */
   mode: PageMode | 'any';
   /** Если задано и возвращает false, пункт в меню не показывается (зависит от настроек модуля). */

@@ -3,7 +3,7 @@ import type { FeatureDefinition } from '../../../core/types';
 export default {
   id: 'jira-copy-issue',
   platform: 'jira',
-  title: 'Цель дня',
+  title: 'Копировать в буфер цель дня',
   description: 'Копирует номер задачи, имя связанного эпика, название задачи и дополнительный текст.',
   settings: [
     {

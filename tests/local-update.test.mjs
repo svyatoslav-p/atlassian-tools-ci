@@ -78,8 +78,8 @@ test('распаковка проверяет версию, состав и пу
 test('установщик загружает только ZIP заданного выпуска и сверяет SHA-256', async () => {
   const bytes = zipSync(files);
   const digest = Buffer.from(await crypto.subtle.digest('SHA-256', bytes)).toString('hex');
-  const filename = 'confluence-tools-ci-chrome-' + version + '.zip';
-  const url = 'https://github.com/svyatoslav-p/confluence-tools-ci/releases/download/v' + version + '/' + filename;
+  const filename = 'atlassian-tools-ci-chrome-' + version + '.zip';
+  const url = 'https://github.com/svyatoslav-p/atlassian-tools-ci/releases/download/v' + version + '/' + filename;
   const asset = { name: filename, state: 'uploaded', size: bytes.length, digest: 'sha256:' + digest, browser_download_url: url };
   const paths = [];
   const release = { tag_name: 'v' + version, draft: false, prerelease: false, assets: [asset] };
@@ -95,7 +95,7 @@ test('установщик загружает только ZIP заданног�
     },
   } });
   assert.equal((await downloadRelease(version, name)).size, 6);
-  assert.deepEqual(paths, ['https://api.github.com/repos/svyatoslav-p/confluence-tools-ci/releases/tags/v' + version, url]);
+  assert.deepEqual(paths, ['https://api.github.com/repos/svyatoslav-p/atlassian-tools-ci/releases/tags/v' + version, url]);
   asset.digest = 'sha256:' + '0'.repeat(64);
   await assert.rejects(downloadRelease(version, name), /Контрольная сумма/);
   asset.browser_download_url = 'https://example.com/other.zip';

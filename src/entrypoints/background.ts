@@ -4,6 +4,7 @@ import { isRecord, STORAGE_KEY } from '../core/settings';
 import { activeSite, hostToPattern, normalizeServices, permissionPatterns } from '../core/services';
 import { setupSettingsChanges } from '../core/settings-changes';
 import { setupUpdateChecks } from '../core/updates';
+import { readStoryDescription } from '../platforms/jira/story-description-source';
 
 const BRIDGE_ID = 'confluence-ext-bridge';
 const LEGACY_APP_ID = 'confluence-ext-app';
@@ -47,7 +48,7 @@ async function activatePage(message: Record<string, unknown>, sender: chrome.run
   if (message.inject === true) {
     await chrome.scripting.executeScript({
       target: { tabId: sender.tab.id, documentIds: [sender.documentId] },
-      world: 'MAIN',
+      world: site.platform === 'jira' ? 'ISOLATED' : 'MAIN',
       files: [site.platform === 'jira' ? 'jira-app.js' : 'app.js'],
     });
   }
@@ -89,6 +90,13 @@ export default defineBackground(() => {
   chrome.runtime.onMessage.addListener((message: unknown, sender, respond) => {
     if (sender.id !== chrome.runtime.id || !isRecord(message)) return;
     if (message.type === 'open-options' && sender.tab && sender.frameId === 0) openOptions();
+    if (message.type === 'jira-story-description') {
+      void readStoryDescription(message, sender, readRegistrationSettings, (origin) => chrome.permissions.contains({ origins: [origin] }))
+        .then((result) => respond({ ok: true, result }), (error: unknown) => {
+          respond({ ok: false, error: error instanceof Error ? error.message : 'Не удалось прочитать связанные страницы.' });
+        });
+      return true;
+    }
     if (message.type !== 'activate-page') return;
     void activatePage(message, sender).then(respond, (error) => { log(error); respond({ ok: false }); });
     return true;

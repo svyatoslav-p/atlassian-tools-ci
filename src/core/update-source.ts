@@ -1,9 +1,10 @@
 import { isRecord } from './settings';
 
-const REPOSITORY = 'svyatoslav-p/confluence-tools-ci';
+const REPOSITORY = 'svyatoslav-p/atlassian-tools-ci';
 const API_ORIGIN = 'https://api.github.com';
 const RELEASES_API = API_ORIGIN + '/repos/' + REPOSITORY + '/releases';
 const RELEASES_PAGE = 'https://github.com/' + REPOSITORY + '/releases';
+const ZIP_PREFIXES = ['atlassian-tools-ci-chrome', 'confluence-tools-ci-chrome'];
 const MAX_ZIP_SIZE = 5 * 1024 * 1024;
 
 export const LATEST_RELEASE_URL = RELEASES_API + '/latest';
@@ -43,15 +44,18 @@ export async function fetchChromeRelease(requestedVersion?: string) {
   if (release.draft !== false || release.prerelease !== false || !release.tag_name.startsWith('v')) return null;
   const version = release.tag_name.slice(1);
   if (!parseVersion(version) || (requestedVersion !== undefined && version !== requestedVersion)) return null;
-  const filename = 'confluence-tools-ci-chrome-' + version + '.zip';
-  const downloadUrl = RELEASES_PAGE + '/download/' + release.tag_name + '/' + filename;
-  const asset: unknown = release.assets.find((value: unknown) => isRecord(value) && value.name === filename);
-  if (!isRecord(asset) || asset.state !== 'uploaded' || asset.browser_download_url !== downloadUrl ||
-      typeof asset.digest !== 'string' || !/^sha256:[a-f0-9]{64}$/.test(asset.digest) ||
-      typeof asset.size !== 'number' || !Number.isSafeInteger(asset.size) || asset.size <= 0 || asset.size > MAX_ZIP_SIZE) {
-    return null;
+  for (const prefix of ZIP_PREFIXES) {
+    const filename = prefix + '-' + version + '.zip';
+    const downloadUrl = RELEASES_PAGE + '/download/' + release.tag_name + '/' + filename;
+    const asset: unknown = release.assets.find((value: unknown) => isRecord(value) && value.name === filename);
+    if (!isRecord(asset) || asset.state !== 'uploaded' || asset.browser_download_url !== downloadUrl ||
+        typeof asset.digest !== 'string' || !/^sha256:[a-f0-9]{64}$/.test(asset.digest) ||
+        typeof asset.size !== 'number' || !Number.isSafeInteger(asset.size) || asset.size <= 0 || asset.size > MAX_ZIP_SIZE) {
+      continue;
+    }
+    return { version, url: downloadUrl, digest: asset.digest, size: asset.size };
   }
-  return { version, url: downloadUrl, digest: asset.digest, size: asset.size };
+  return null;
 }
 
 export function readUpdateState(stored: Record<string, unknown>, installedVersion: string) {
