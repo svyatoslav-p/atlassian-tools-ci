@@ -11,7 +11,7 @@ export function supportsLocalInstall() {
 
 function folderStore() {
   return new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open('confluence-tools-ci-local-update', 1);
+    const request = indexedDB.open('atlassian-tools-ci-local-update', 1);
     request.onupgradeneeded = () => request.result.createObjectStore('settings');
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
@@ -39,7 +39,7 @@ export const loadInstallFolder = () => folderSetting();
 export const chooseInstallFolder = () => {
   const show = picker();
   if (!show) throw new Error('Эта версия браузера не позволяет выбрать папку для записи.');
-  return show.call(window, { mode: 'readwrite', id: 'ctci-install-folder' });
+  return show.call(window, { mode: 'readwrite', id: 'atci-install-folder' });
 };
 
 async function writeFile(file: FileSystemFileHandle, data: FileSystemWriteChunkType) {

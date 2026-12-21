@@ -87,7 +87,7 @@ export function createUpdateInstaller() {
       throw new Error('Запись в папку не разрешена. Подтвердите доступ или выберите папку заново.');
     }
     const target = selected ?? await selectFolder();
-    await navigator.locks.request('confluence-tools-ci-local-update', { ifAvailable: true }, async (lock) => {
+    await navigator.locks.request('atlassian-tools-ci-local-update', { ifAvailable: true }, async (lock) => {
       if (!lock) throw new Error('Установка уже выполняется в другой вкладке настроек.');
       await checkSelectedVersion(expected);
       show('Скачиваем и проверяем ZIP версии ' + expected + '…');
