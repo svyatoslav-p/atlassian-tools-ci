@@ -1,4 +1,4 @@
-import type { TinyEditor } from '../../core/types';
+import type { TinyEditor } from '../../../core/types';
 import { selectedTextParts } from './text-selection';
 
 const INLINE_WRAPPERS = 'a, b, code, del, em, font, i, mark, s, small, span, strike, strong, sub, sup, u';

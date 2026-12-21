@@ -1,4 +1,4 @@
-import { isRecord } from './settings';
+import { isRecord } from '../../core/settings';
 
 export interface Attachment { name: string; url: URL }
 

@@ -38,6 +38,7 @@ export function findHotkeyConflict(
   if (!hotkey) return;
   const mode = field.hotkeyMode ?? 'any';
   for (const otherFeature of features) {
+    if (otherFeature.platform !== feature.platform) continue;
     for (const otherField of otherFeature.settings) {
       if (otherField.type !== 'hotkey') continue;
       if (otherFeature.id === feature.id && otherField.key === field.key) continue;

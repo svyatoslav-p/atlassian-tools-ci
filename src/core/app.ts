@@ -1,11 +1,20 @@
-// Приложение, работающее в контексте страницы Confluence (есть доступ к tinymce и AJS).
-// Показывает плавающую кнопку с меню и запускает модули.
+// Общая плавающая кнопка, меню и уведомления.
 import { onBridge, postBridge } from './bridge';
-import { features } from './registry';
+import { matchesBase } from './services';
 import { THEME_CSS, watchTheme } from './theme';
-import type { Feature, FeatureContext, MenuAction, NotifyKind, PageMode, Settings, TinyEditor } from './types';
+import type { Feature, FeatureContext, MenuAction, NotifyKind, PageMode, PageSettings, Platform, TinyEditor } from './types';
 
-const EDITOR_POLL_MS = 700;
+interface AppOptions {
+  platform: Platform;
+  features: Feature[];
+  isPage(): boolean;
+  editor?: {
+    read(): TinyEditor | null;
+    watch(update: () => void): () => void;
+  };
+}
+
+type RunningFeature = { values: string; cleanup: () => void };
 
 const STYLE = `
   :host { all: initial; }
@@ -77,28 +86,18 @@ const STYLE = `
 /** Волшебная палочка — тот же значок, что на иконке расширения (assets/icon.svg). */
 const ICON_SVG = `<svg viewBox="14 14 104 104" width="24" height="24" aria-hidden="true"><path d="M30 98 L70 58" stroke="currentColor" stroke-width="13" stroke-linecap="round" fill="none"/> <path fill="currentColor" d="M86 16 L93.28 34.72 L112 42 L93.28 49.28 L86 68 L78.72 49.28 L60 42 L78.72 34.72 Z"/> <path fill="currentColor" d="M46 23 L49.08 30.92 L57 34 L49.08 37.08 L46 45 L42.92 37.08 L35 34 L42.92 30.92 Z"/> <path fill="currentColor" d="M98 76 L101.36 84.64 L110 88 L101.36 91.36 L98 100 L94.64 91.36 L86 88 L94.64 84.64 Z"/></svg>`;
 
-function isConfluencePage(): boolean {
-  return document.querySelector('meta[name="ajs-version-number"], meta[name="ajs-context-path"]') !== null;
-}
+export function startApp({ platform, features, isPage, editor: editorAdapter }: AppOptions): (() => void) | undefined {
+  if (window.top !== window) return;
+  const runningApps = window.__ctciApps ??= {};
+  if (runningApps[platform]) return;
+  runningApps[platform] = true;
 
-function findEditor(): TinyEditor | null {
-  const editor = window.tinymce?.activeEditor;
-  if (!editor || editor.removed || !editor.initialized) return null;
-  try {
-    return editor.getDoc() ? editor : null;
-  } catch {
-    return null;
-  }
-}
-
-export function startApp(): (() => void) | undefined {
-  if (window.top !== window || window.__confluenceExtLoaded || !isConfluencePage()) return;
-  window.__confluenceExtLoaded = true;
-
-  let settings: Settings | null = null;
+  let settings: PageSettings | null = null;
   let editor: TinyEditor | null = null;
-  const runningFeatures = new Map<string, { values: string; cleanup: () => void }>();
-  let editorTimer: ReturnType<typeof setInterval> | undefined;
+  const runningPage = new Map<string, RunningFeature>();
+  const runningEditor = new Map<string, RunningFeature>();
+  let stopEditorWatch: (() => void) | undefined;
+  let pageController = new AbortController();
   let stopTheme: (() => void) | undefined;
   let disposed = false;
   const controller = new AbortController();
@@ -120,7 +119,7 @@ export function startApp(): (() => void) | undefined {
   button.type = 'button';
   button.className = 'launcher-button';
   button.innerHTML = ICON_SVG;
-  button.title = 'Confluence Tools CI';
+  button.title = 'Atlassian Tools CI';
   button.setAttribute('aria-label', button.title);
   launcher.append(menu, button);
   const notifications = document.createElement('div');
@@ -151,7 +150,7 @@ export function startApp(): (() => void) | undefined {
   }
 
   function contextFor(feature: Feature): FeatureContext {
-    return { values: settings!.features[feature.id].values, editor, root, notify, showProgress };
+    return { values: settings!.features[feature.id].values, site: settings!.site, signal: pageController.signal, editor, root, notify, showProgress };
   }
 
   function enabledFeatures(): Feature[] {
@@ -159,71 +158,72 @@ export function startApp(): (() => void) | undefined {
     return features.filter((f) => settings!.features[f.id]?.enabled);
   }
 
-  // --- Модули в редакторе ---
-  function stopFeature(id: string) {
-    const running = runningFeatures.get(id);
-    if (!running) return;
-    runningFeatures.delete(id);
-    try { running.cleanup(); } catch (error) { console.error('[Confluence Tools CI] Ошибка очистки модуля', error); }
+  function pageActive(): boolean {
+    return !disposed && !!settings && matchesBase(new URL(window.location.href), settings.site.base);
   }
 
-  function teardownEditor() {
-    for (const id of runningFeatures.keys()) stopFeature(id);
+  function stopFeature(running: Map<string, RunningFeature>, id: string) {
+    const instance = running.get(id);
+    if (!instance) return;
+    running.delete(id);
+    try { instance.cleanup(); } catch (error) { console.error('[Atlassian Tools CI] Ошибка очистки модуля', error); }
   }
 
-  function syncEditorFeatures() {
+  function stopFeatures(running: Map<string, RunningFeature>) {
+    for (const id of running.keys()) stopFeature(running, id);
+  }
+
+  function syncFeatures(running: Map<string, RunningFeature>, setupFor: (feature: Feature) => Feature['setupPage']) {
     for (const feature of features) {
       const state = settings?.features[feature.id];
-      const values = JSON.stringify(state?.values);
-      if (!editor || !state?.enabled || !feature.setupEditor) {
-        stopFeature(feature.id);
+      const setup = setupFor(feature);
+      if (!state?.enabled || !setup) {
+        stopFeature(running, feature.id);
         continue;
       }
-      if (runningFeatures.get(feature.id)?.values === values) continue;
-      stopFeature(feature.id);
+      const values = JSON.stringify(state.values);
+      if (running.get(feature.id)?.values === values) continue;
+      stopFeature(running, feature.id);
       try {
-        const cleanup = feature.setupEditor({ ...contextFor(feature), editor });
-        runningFeatures.set(feature.id, { values, cleanup });
+        running.set(feature.id, { values, cleanup: setup(contextFor(feature)) });
       } catch (error) {
-        console.error(`[Confluence Tools CI] Модуль «${feature.title}» не запустился`, error);
+        console.error(`[Atlassian Tools CI] Модуль «${feature.title}» не запустился`, error);
       }
     }
   }
 
   function checkEditor() {
-    const found = !disposed && settings?.enabled !== false && settings?.hosts.includes(location.origin) ? findEditor() : null;
-    if (found === editor) return false;
-    teardownEditor();
-    editor = found;
-    syncEditorFeatures();
-    return true;
-  }
-
-  function stopPolling() {
-    clearInterval(editorTimer);
-    editorTimer = undefined;
-  }
-
-  function syncPolling() {
-    if (document.hidden || !host.isConnected || disposed) {
-      stopPolling();
-      return;
+    if (!editorAdapter) return;
+    const found = pageActive() ? editorAdapter.read() : null;
+    if (found !== editor) {
+      stopFeatures(runningEditor);
+      editor = found;
     }
-    editorTimer ??= setInterval(checkEditor, EDITOR_POLL_MS);
-    if (!checkEditor()) syncEditorFeatures();
   }
-  document.addEventListener('visibilitychange', syncPolling, events);
+
+  function updateEditor() {
+    checkEditor();
+    syncEditorFeatures();
+  }
+
+  function syncEditorFeatures() {
+    syncFeatures(runningEditor, (feature) => {
+      const current = editor;
+      if (!current || !feature.setupEditor) return;
+      return (ctx) => feature.setupEditor!({ ...ctx, editor: current });
+    });
+  }
 
   // --- Меню ---
   function actionAvailable(feature: Feature, action: MenuAction): boolean {
     const state = settings?.features[feature.id];
     const mode: PageMode = editor ? 'editor' : 'view';
-    if (disposed || settings?.enabled === false || !settings?.hosts.includes(location.origin) || !state?.enabled) return false;
+    if (!pageActive() || !state?.enabled) return false;
     if (action.mode !== 'any' && action.mode !== mode) return false;
     try {
-      return action.visible?.(state.values) ?? true;
+      return action.visible?.(state.values, settings!.site) ?? true;
     } catch (error) {
-      console.error(`[Confluence Tools CI] Ошибка доступности «${feature.title}: ${action.title}»`, error);
+      console.error(`[Atlassian Tools CI] Ошибка доступности «${feature.title}: ${action.title}»`, error);
       return false;
     }
   }
@@ -253,7 +253,7 @@ export function startApp(): (() => void) | undefined {
               }
               await action.run(contextFor(feature));
             } catch (error) {
-              console.error(`[Confluence Tools CI] ${action.title}`, error);
+              console.error(`[Atlassian Tools CI] ${action.title}`, error);
               notify(`Ошибка: ${error instanceof Error ? error.message : String(error)}`, 'error');
             }
           });
@@ -327,8 +327,12 @@ export function startApp(): (() => void) | undefined {
 
   // При удалении адреса останавливаем UI, но сохраняем мост для повторного включения.
   function suspend() {
-    teardownEditor();
-    stopPolling();
+    pageController.abort();
+    pageController = new AbortController();
+    stopFeatures(runningPage);
+    stopFeatures(runningEditor);
+    stopEditorWatch?.();
+    stopEditorWatch = undefined;
     editor = null;
     stopTheme?.();
     stopTheme = undefined;
@@ -346,7 +350,7 @@ export function startApp(): (() => void) | undefined {
     suspend();
     unsubscribe();
     controller.abort();
-    delete window.__confluenceExtLoaded;
+    delete runningApps[platform];
   }
 
   // При помещении в back/forward cache браузер сам приостанавливает страницу.
@@ -354,10 +358,18 @@ export function startApp(): (() => void) | undefined {
     if (!event.persisted) dispose();
   }, events);
 
+  // При смене маршрута не оставляем открытым меню предыдущей страницы.
+  const onNavigation = () => {
+    menu.hidden = true;
+    if (!pageActive()) suspend();
+  };
+  if (window.navigation) window.navigation.addEventListener('currententrychange', onNavigation, events);
+  else window.addEventListener('popstate', onNavigation, events);
+
   // --- Запуск ---
   const unsubscribe = onBridge((message) => {
     if (message.type === 'extension-reloaded') {
-      notify('Расширение Confluence Tools CI было обновлено. Перезагрузите страницу.', 'error');
+      notify('Расширение Atlassian Tools CI было обновлено. Перезагрузите страницу.', 'error');
       return;
     }
     if (message.type === 'suspend') {
@@ -365,19 +377,22 @@ export function startApp(): (() => void) | undefined {
       suspend();
       return;
     }
-    if (message.type !== 'settings') return;
+    if (message.type !== 'settings' || message.settings.site.platform !== platform) return;
+    if (settings && settings.site.base !== message.settings.site.base) suspend();
     settings = message.settings;
-    // Шаблоны доступа Chrome не учитывают порт: соблюдаем точный список адресов.
-    if (settings.enabled === false || !settings.hosts.includes(location.origin)) {
+    if (!pageActive() || !isPage()) {
       suspend();
       return;
     }
     if (!host.isConnected) {
-      stopTheme = watchTheme(host);
+      stopTheme = watchTheme(host, platform);
       document.documentElement.append(host);
+      stopEditorWatch = editorAdapter?.watch(updateEditor);
     }
+    syncFeatures(runningPage, (feature) => feature.setupPage);
     if (document.hidden) syncEditorFeatures();
-    syncPolling();
+    else updateEditor();
+    if (!menu.hidden) renderMenu();
   });
   postBridge({ type: 'get-settings' });
   return dispose;

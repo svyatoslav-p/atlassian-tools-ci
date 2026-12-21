@@ -4,7 +4,7 @@ import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { loadTs } from './load-ts.mjs';
 
 const version = '0.1.5';
-const name = 'Confluence Tools CI';
+const name = 'Atlassian Tools CI';
 const manifest = { name, version, manifest_version: 3 };
 const files = Object.fromEntries(['background.js', 'bridge.js', 'app.js', 'options.html', 'popup.html']
   .map((path) => [path, strToU8(path)]));

@@ -1,59 +1,96 @@
-// Подключение скриптов к разрешённым хостам; очередь исключает гонки регистрации.
+// Регистрирует изолированный мост. Код продукта загружает только в проверенный документ.
 import { defineBackground } from '#imports';
-import { hostToPattern, isRecord, normalizeHosts, STORAGE_KEY } from '../core/settings';
-import { loadHosts } from '../core/storage';
+import { isRecord, STORAGE_KEY } from '../core/settings';
+import { activeSite, hostToPattern, normalizeServices, permissionPatterns } from '../core/services';
 import { setupSettingsChanges } from '../core/settings-changes';
 import { setupUpdateChecks } from '../core/updates';
 
 const BRIDGE_ID = 'confluence-ext-bridge';
-const APP_ID = 'confluence-ext-app';
+const LEGACY_APP_ID = 'confluence-ext-app';
+
+async function readRegistrationSettings() {
+  const raw: unknown = (await chrome.storage.local.get(STORAGE_KEY))[STORAGE_KEY];
+  const saved = isRecord(raw) ? raw : {};
+  return { enabled: saved.enabled !== false, services: normalizeServices(saved) };
+}
 
 async function syncContentScripts(): Promise<void> {
-  const hosts = await loadHosts();
-  const candidates = [...new Set(hosts.map(hostToPattern))].sort();
+  const { services } = await readRegistrationSettings();
+  const candidates = permissionPatterns(services);
   const granted = await Promise.all(candidates.map((pattern) => chrome.permissions.contains({ origins: [pattern] })));
-  const patterns = candidates.filter((_, index) => granted[index]);
-  const registered = await chrome.scripting.getRegisteredContentScripts({ ids: [BRIDGE_ID, APP_ID] });
-  const desired: chrome.scripting.RegisteredContentScript[] = patterns.length ? [
-    { id: BRIDGE_ID, js: ['bridge.js'], matches: patterns, runAt: 'document_idle', world: 'ISOLATED' },
-    { id: APP_ID, js: ['app.js'], matches: patterns, runAt: 'document_idle', world: 'MAIN' },
-  ] : [];
-  const unchanged = registered.length === desired.length && desired.every((script) => {
-    const old = registered.find((item) => item.id === script.id);
-    return old && old.world === script.world && old.runAt === script.runAt &&
-      JSON.stringify(old.js) === JSON.stringify(script.js) &&
-      JSON.stringify([...(old.matches ?? [])].sort()) === JSON.stringify(script.matches);
-  });
-  if (unchanged) return;
-  if (registered.length) await chrome.scripting.unregisterContentScripts({ ids: registered.map((s) => s.id) });
-  if (desired.length) await chrome.scripting.registerContentScripts(desired);
+  const matches = candidates.filter((_, index) => granted[index]);
+  const registered = await chrome.scripting.getRegisteredContentScripts({ ids: [BRIDGE_ID, LEGACY_APP_ID] });
+  const old = registered.find((script) => script.id === BRIDGE_ID);
+  const legacy = registered.find((script) => script.id === LEGACY_APP_ID);
+  if (legacy) await chrome.scripting.unregisterContentScripts({ ids: [legacy.id] });
+  if (!matches.length) {
+    if (old) await chrome.scripting.unregisterContentScripts({ ids: [BRIDGE_ID] });
+    return;
+  }
+  const desired: chrome.scripting.RegisteredContentScript = {
+    id: BRIDGE_ID, js: ['bridge.js'], matches, runAt: 'document_idle', world: 'ISOLATED',
+  };
+  if (!old) await chrome.scripting.registerContentScripts([desired]);
+  else if (JSON.stringify([...(old.matches ?? [])].sort()) !== JSON.stringify(matches)) {
+    await chrome.scripting.updateContentScripts([desired]);
+  }
+}
+
+async function activatePage(message: Record<string, unknown>, sender: chrome.runtime.MessageSender) {
+  if (!sender.url || sender.tab?.id === undefined || sender.frameId !== 0 || !sender.documentId ||
+      typeof message.href !== 'string') return { ok: false };
+  const href = new URL(message.href);
+  if (href.origin !== new URL(sender.url).origin) return { ok: false };
+  const site = activeSite(href.href, await readRegistrationSettings());
+  if (!site || site.platform !== message.platform || site.base !== message.base ||
+      !await chrome.permissions.contains({ origins: [hostToPattern(site.base)] })) return { ok: false };
+  if (message.inject === true) {
+    await chrome.scripting.executeScript({
+      target: { tabId: sender.tab.id, documentIds: [sender.documentId] },
+      world: 'MAIN',
+      files: [site.platform === 'jira' ? 'jira-app.js' : 'app.js'],
+    });
+  }
+  return { ok: true };
 }
 
 export default defineBackground(() => {
   setupUpdateChecks();
   setupSettingsChanges();
   let queue: Promise<void> = Promise.resolve();
+  const log = (error: unknown) => console.error('[Atlassian Tools CI]', error);
   const sync = () => {
-    queue = queue.then(syncContentScripts).catch((error) => console.error('[Confluence Tools CI]', error));
+    queue = queue.then(syncContentScripts).catch(log);
   };
-  const openOptions = () => {
-    void chrome.runtime.openOptionsPage().catch((error) => console.error('[Confluence Tools CI]', error));
+  const refreshAccess = () => {
+    sync();
+    // Уже открытые вкладки должны убрать кнопку и при отзыве доступа через Chrome.
+    void chrome.tabs.query({}).then((tabs) => {
+      for (const tab of tabs) {
+        if (tab.id !== undefined) void chrome.tabs.sendMessage(tab.id, { type: 'service-permissions-changed' }).catch(() => {});
+      }
+    }).catch(log);
   };
+  const openOptions = () => { void chrome.runtime.openOptionsPage().catch(log); };
   chrome.runtime.onInstalled.addListener((details) => {
     sync();
     if (details.reason === 'install') openOptions();
   });
   chrome.runtime.onStartup.addListener(sync);
-  chrome.permissions.onAdded.addListener(sync);
-  chrome.permissions.onRemoved.addListener(sync);
+  chrome.permissions.onAdded.addListener(refreshAccess);
+  chrome.permissions.onRemoved.addListener(refreshAccess);
   chrome.storage.onChanged.addListener((changes, area) => {
     const change = changes[STORAGE_KEY];
     if (area !== 'local' || !change) return;
-    const before = normalizeHosts(change.oldValue?.hosts);
-    const after = normalizeHosts(change.newValue?.hosts);
+    const before = permissionPatterns(normalizeServices(change.oldValue ?? {}));
+    const after = permissionPatterns(normalizeServices(change.newValue ?? {}));
     if (JSON.stringify(before) !== JSON.stringify(after)) sync();
   });
-  chrome.runtime.onMessage.addListener((message: unknown, sender) => {
-    if (sender.id === chrome.runtime.id && isRecord(message) && message.type === 'open-options') openOptions();
+  chrome.runtime.onMessage.addListener((message: unknown, sender, respond) => {
+    if (sender.id !== chrome.runtime.id || !isRecord(message)) return;
+    if (message.type === 'open-options' && sender.tab && sender.frameId === 0) openOptions();
+    if (message.type !== 'activate-page') return;
+    void activatePage(message, sender).then(respond, (error) => { log(error); respond({ ok: false }); });
+    return true;
   });
 });

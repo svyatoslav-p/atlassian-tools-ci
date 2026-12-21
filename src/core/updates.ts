@@ -4,7 +4,7 @@ import { compareVersions, fetchChromeRelease, LATEST_RELEASE_URL, readUpdateStat
 
 async function clearUpdateBadge() {
   await chrome.action.setBadgeText({ text: '' });
-  await chrome.action.setTitle({ title: 'Confluence Tools CI — управление модулями' });
+  await chrome.action.setTitle({ title: 'Atlassian Tools CI — управление модулями' });
 }
 
 async function clearUpdateState() {
@@ -28,20 +28,20 @@ export async function checkForUpdates(): Promise<void> {
     if (!release || compareVersions(release.version, installedVersion) <= 0) return clearUpdateBadge();
     await chrome.action.setBadgeText({ text: '!' });
     await chrome.action.setBadgeBackgroundColor({ color: '#0052CC' });
-    await chrome.action.setTitle({ title: 'Confluence Tools CI — доступна новая версия' });
+    await chrome.action.setTitle({ title: 'Atlassian Tools CI — доступна новая версия' });
   } catch (error) {
     if (!await chrome.permissions.contains(UPDATE_PERMISSION)) return clearUpdateState();
     await chrome.storage.local.set({ [UPDATE_STATE_KEY]: {
       ...state, checking: false, error: error instanceof Error ? error.message : 'Не удалось проверить обновления.',
     } });
-    console.error('[Confluence Tools CI] Проверка обновлений не удалась', error);
+    console.error('[Atlassian Tools CI] Проверка обновлений не удалась', error);
   }
 }
 
 export function setupUpdateChecks() {
   let queue = Promise.resolve();
   const enqueue = (action: () => Promise<void>) => {
-    queue = queue.then(action).catch((error) => console.error('[Confluence Tools CI] Проверка обновлений не удалась', error));
+    queue = queue.then(action).catch((error) => console.error('[Atlassian Tools CI] Проверка обновлений не удалась', error));
     return queue;
   };
   const checkAutomatically = () => enqueue(async () => {

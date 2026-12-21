@@ -1,7 +1,8 @@
-import type { FeatureDefinition } from '../../core/types';
+import type { FeatureDefinition } from '../../../core/types';
 
 const definition: FeatureDefinition = {
   id: 'change-history',
+  platform: 'confluence',
   title: 'Добавить в историю',
   description: 'Создает запись в таблице История родительской страницы. Выполняется с дочерней страницы',
   settings: [

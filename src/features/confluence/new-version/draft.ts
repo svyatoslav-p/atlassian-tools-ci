@@ -1,4 +1,4 @@
-import { cells, escapeXml, findTable, parseStorage, rows, TASK_HEADERS } from '../../core/confluence-storage';
+import { cells, escapeXml, findTable, parseStorage, rows, TASK_HEADERS } from '../../../platforms/confluence/storage-format';
 
 interface Page { id: string; title: string }
 

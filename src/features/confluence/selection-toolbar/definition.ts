@@ -1,4 +1,4 @@
-import type { FeatureDefinition } from '../../core/types';
+import type { FeatureDefinition } from '../../../core/types';
 
 const HOTKEYS_GROUP = 'Горячие клавиши';
 const BUTTONS_GROUP = 'Кнопки панели';
@@ -6,6 +6,7 @@ const MORE_GROUP = 'Дополнительное меню (…)';
 
 const definition: FeatureDefinition = {
   id: 'selection-toolbar',
+  platform: 'confluence',
   title: 'Панель быстрого форматирования',
   description:
     'После завершения выделения появляется панель форматирования.',

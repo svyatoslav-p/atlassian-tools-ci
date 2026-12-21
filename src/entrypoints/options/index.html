@@ -4,36 +4,49 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="manifest.open_in_tab" content="true" />
-    <title>Confluence Tools CI — настройки</title>
+    <title>Atlassian Tools CI — настройки</title>
     <link rel="stylesheet" href="./style.css" />
   </head>
   <body>
     <main>
-      <h1>Confluence Tools CI</h1>
+      <h1>Atlassian Tools CI</h1>
 
       <div class="tabs" role="tablist" aria-label="Разделы настроек">
         <button id="tab-services" type="button" role="tab" aria-selected="true" aria-controls="panel-services">Адреса сервисов</button>
-        <button id="tab-modules" type="button" role="tab" aria-selected="false" aria-controls="panel-modules" tabindex="-1">Модули</button>
+        <button id="tab-modules-confluence" type="button" role="tab" aria-selected="false" aria-controls="panel-modules-confluence" tabindex="-1">Модули Confluence</button>
+        <button id="tab-modules-jira" type="button" role="tab" aria-selected="false" aria-controls="panel-modules-jira" tabindex="-1">Модули Jira</button>
         <button id="tab-updates" type="button" role="tab" aria-selected="false" aria-controls="panel-updates" tabindex="-1">Обновление</button>
       </div>
 
       <section id="panel-services" role="tabpanel" aria-labelledby="tab-services">
         <h2>Адреса сервисов</h2>
         <p class="hint">
-          Расширение работает только на перечисленных адресах. Для каждого адреса Chrome один раз попросит разрешение.
+          Расширение работает только на перечисленных адресах. Укажите базовый адрес установки, включая порт и путь, если они используются. Chrome запросит доступ к сайту.
         </p>
-        <ul id="hosts" class="hosts"></ul>
-        <form id="host-form" class="row">
-          <input id="host-input" type="text" placeholder="https://confluence.example.com" autocomplete="off" />
-          <button type="submit">Добавить</button>
-        </form>
-        <p id="host-error" class="error" hidden></p>
+        <fieldset class="service" id="confluence-service" disabled>
+          <legend>Confluence</legend>
+          <label><input id="confluence-enabled" type="checkbox" role="switch" checked /> Расширение работает в Confluence</label>
+          <ul id="confluence-hosts" class="hosts"></ul>
+          <form id="confluence-host-form" class="row">
+            <input id="confluence-host-input" type="text" aria-label="Адрес Confluence" placeholder="https://confluence.example.com" autocomplete="off" />
+            <button type="submit">Добавить</button>
+          </form>
+          <p id="confluence-host-error" class="error" role="status" hidden></p>
+        </fieldset>
+        <fieldset class="service" id="jira-service" disabled>
+          <legend>Jira</legend>
+          <label><input id="jira-enabled" type="checkbox" role="switch" checked /> Расширение работает в Jira</label>
+          <ul id="jira-hosts" class="hosts"></ul>
+          <form id="jira-host-form" class="row">
+            <input id="jira-host-input" type="text" aria-label="Адрес Jira" placeholder="https://jira.example.com" autocomplete="off" />
+            <button type="submit">Добавить</button>
+          </form>
+          <p id="jira-host-error" class="error" role="status" hidden></p>
+        </fieldset>
       </section>
 
-      <section id="panel-modules" role="tabpanel" aria-labelledby="tab-modules" hidden>
-        <h2>Модули</h2>
-        <div id="features"></div>
-      </section>
+      <section id="panel-modules-confluence" role="tabpanel" aria-labelledby="tab-modules-confluence" hidden></section>
+      <section id="panel-modules-jira" role="tabpanel" aria-labelledby="tab-modules-jira" hidden></section>
 
       <section id="panel-updates" role="tabpanel" aria-labelledby="tab-updates" hidden>
         <h2>Обновление</h2>
@@ -57,7 +70,7 @@
         <button id="check-updates" type="button" disabled>Проверить обновление</button>
       </section>
 
-      <p class="hint">Изменения сохраняются сразу. Открытые страницы Confluence подхватывают их без перезагрузки; после добавления адреса страницу нужно обновить.</p>
+      <p class="hint">Изменения сохраняются сразу. После добавления адреса обновите открытую страницу сервиса.</p>
     </main>
     <script type="module" src="./main.ts"></script>
   </body>

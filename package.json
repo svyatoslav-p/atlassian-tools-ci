@@ -1,8 +1,8 @@
 {
   "name": "confluence-ext",
-  "description": "Модульное расширение Chrome с инструментами для Confluence Data Center",
+  "description": "Модульное расширение Chrome с инструментами для Confluence и Jira Data Center",
   "private": true,
-  "version": "0.1.9",
+  "version": "0.2.0",
   "downloadUrl": "https://github.com/svyatoslav-p/confluence-tools-ci/releases",
   "type": "module",
   "scripts": {

@@ -3,19 +3,31 @@ import { test } from 'node:test';
 import { loadTs } from './load-ts.mjs';
 
 const origin = 'https://example.org:8095';
-const allowed = { enabled: true, hosts: [origin, 'https://other.example.org'], features: {} };
-const denied = { ...allowed, hosts: ['https://example.org:8096'] };
+const jiraBase = origin + '/jira';
+const makeSettings = (confluence, jira = []) => ({
+  enabled: true, services: {
+    confluence: { enabled: true, hosts: confluence },
+    jira: { enabled: true, hosts: jira },
+  },
+  features: { conf: { enabled: true }, issue: { enabled: true } },
+});
 const flush = () => new Promise(setImmediate);
 
 function bridge(initial) {
   const window = new EventTarget();
-  window.location = { origin };
+  window.location = { href: origin + '/wiki/view' };
   window.top = window;
+  window.navigation = new EventTarget();
   const messages = [], commands = [];
   let receive, changed;
-  const chrome = { runtime: { id: 'test', sendMessage: async (message) => commands.push(message) } };
+  const chrome = { runtime: {
+    id: 'test',
+    onMessage: { addListener() {}, removeListener() {} },
+    sendMessage: async (message) => { commands.push(message); return { ok: true }; },
+  } };
   loadTs('src/entrypoints/bridge.ts', { globals: { window, chrome }, imports: {
     '#imports': { defineUnlistedScript: (fn) => fn() },
+    '../core/definitions': { definitions: [{ id: 'conf', platform: 'confluence' }, { id: 'issue', platform: 'jira' }] },
     '../core/bridge': {
       onBridge(fn) { receive = fn; return () => {}; },
       postBridge: (message) => messages.push(message),
@@ -25,29 +37,35 @@ function bridge(initial) {
       onSettingsChanged(fn) { changed = fn; return () => {}; },
     },
   } });
-  return { messages, commands, receive, changed };
+  return { messages, commands, receive, changed, window };
 }
 
-test('изолированный скрипт проверяет порт до отправки настроек и открытия options', async () => {
-  const b = bridge(denied);
-  b.receive({ type: 'get-settings' });
+test('мост проверяет порт до инъекции и передаёт только данные выбранного продукта', async () => {
+  const b = bridge(makeSettings(['https://example.org:8096']));
   b.receive({ type: 'open-options' });
   await flush();
-  assert.equal(b.messages.length, 0);
   assert.equal(b.commands.length, 0);
-  b.changed(allowed);
-  assert.deepEqual([...b.messages[0].settings.hosts], [origin]);
-  b.changed(denied);
-  assert.deepEqual({ ...b.messages[1] }, { type: 'suspend' });
-  b.changed({ ...allowed, enabled: false });
-  assert.equal(b.messages.length, 2);
-  b.changed(allowed);
-  assert.equal(b.messages[2].type, 'settings');
+  assert.equal(b.messages.length, 0);
+  b.changed(makeSettings([origin], [jiraBase]));
+  await flush();
+  assert.equal(b.commands[0].inject, true);
+  assert.equal(b.commands[0].platform, 'confluence');
+  assert.deepEqual(Object.keys(b.messages[0].settings.features), ['conf']);
+  b.window.location.href = jiraBase + '/browse/PROJ-1';
+  b.window.navigation.dispatchEvent(new Event('currententrychange'));
+  await flush();
+  assert.equal(b.messages[1].type, 'suspend');
+  assert.equal(b.commands[1].platform, 'jira');
+  assert.deepEqual(Object.keys(b.messages[2].settings.features), ['issue']);
+  b.changed({ ...makeSettings([origin], [jiraBase]), enabled: false });
+  await flush();
+  assert.equal(b.messages[3].type, 'suspend');
 });
 
 test('устаревшее чтение не возвращает доступ после удаления хоста', async () => {
-  const b = bridge(allowed);
-  b.changed(denied);
+  const b = bridge(makeSettings([origin]));
+  b.changed(makeSettings([]));
   await flush();
+  assert.equal(b.commands.length, 0);
   assert.equal(b.messages.length, 0);
 });

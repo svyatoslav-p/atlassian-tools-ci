@@ -18,6 +18,8 @@ test('версия установленного расширения совпа�
   const manifest = JSON.parse(read('manifest.json'));
   const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
   assert.equal(manifest.version, pkg.version);
+  assert.equal(manifest.name, 'Atlassian Tools CI');
+  assert.match(manifest.action.default_title, /Atlassian Tools CI/);
   assert.equal(fs.existsSync(path.join(root, 'build-info.json')), false);
   assert.equal(manifest.action.default_popup, 'popup.html');
 });
@@ -51,4 +53,14 @@ test('настройки содержат описание панели, а ре
   assert.ok(!options.includes('forecolor'));
   assert.ok(read('app.js').includes('st-toolbar'));
   assert.ok(read('app.js').includes('forecolor'));
+});
+
+test('каждый продукт загружает только свои реализации', () => {
+  const jira = read('jira-app.js');
+  assert.ok(jira.includes('/rest/agile/1.0/issue/'));
+  assert.ok(!jira.includes('st-toolbar'));
+  assert.ok(!jira.includes('tinymce'));
+  for (const file of ['app.js', 'background.js', 'bridge.js']) {
+    assert.ok(!read(file).includes('/rest/agile/1.0/issue/'), file);
+  }
 });

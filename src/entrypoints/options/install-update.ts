@@ -46,7 +46,7 @@ export function createUpdateInstaller() {
     folder = await loadInstallFolder();
     await refreshAccess();
   }
-  const initialized = init().catch((error) => console.error('[Confluence Tools CI] Установка обновлений', error));
+  const initialized = init().catch((error) => console.error('[Atlassian Tools CI] Установка обновлений', error));
 
   const confirmLeave = (event: BeforeUnloadEvent) => { event.preventDefault(); };
 

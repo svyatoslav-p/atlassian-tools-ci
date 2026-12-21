@@ -1,7 +1,8 @@
-import type { FeatureDefinition } from '../../core/types';
+import type { FeatureDefinition } from '../../../core/types';
 
 const definition: FeatureDefinition = {
   id: 'spoilers',
+  platform: 'confluence',
   title: 'Спойлеры',
   description: 'Разворачивает или сворачивает все спойлеры на текущей странице, включая вложенные.',
   settings: [

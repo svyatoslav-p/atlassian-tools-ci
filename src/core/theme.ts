@@ -1,7 +1,4 @@
-// Светлая и тёмная тема интерфейса расширения на странице Confluence.
-// Тема повторяет тему самого Confluence и переключается автоматически.
-// Модули не задают цвета напрямую, а используют переменные --ct-*.
-
+import type { Platform } from './types';
 export type Theme = 'light' | 'dark';
 
 export const THEME_CSS = `
@@ -35,19 +32,20 @@ export const THEME_CSS = `
   }
 `;
 
-/** Текущая тема Confluence (атрибут data-color-mode появился в Confluence 9). */
-export function currentTheme(): Theme {
-  return document.documentElement.getAttribute('data-color-mode') === 'dark' ? 'dark' : 'light';
-}
-
-/** Проставляет тему контейнеру интерфейса и следит за её сменой в Confluence. */
-export function watchTheme(host: HTMLElement): () => void {
-  const apply = () => host.setAttribute('data-theme', currentTheme());
+/** Тема Atlassian с системным значением по умолчанию для Jira. */
+export function watchTheme(host: HTMLElement, platform: Platform): () => void {
+  const scheme = window.matchMedia('(prefers-color-scheme: dark)');
+  const apply = () => {
+    const mode = document.documentElement.getAttribute('data-color-mode');
+    const dark = mode === 'dark' || (mode !== 'light' && platform === 'jira' && scheme.matches);
+    host.setAttribute('data-theme', dark ? 'dark' : 'light');
+  };
   apply();
   const observer = new MutationObserver(apply);
-  observer.observe(document.documentElement, {
-    attributes: true,
-    attributeFilter: ['data-color-mode'],
-  });
-  return () => observer.disconnect();
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-color-mode'] });
+  scheme.addEventListener('change', apply);
+  return () => {
+    observer.disconnect();
+    scheme.removeEventListener('change', apply);
+  };
 }

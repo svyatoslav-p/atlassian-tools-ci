@@ -1,4 +1,4 @@
-import type { TinyEditor } from '../../core/types';
+import type { TinyEditor } from '../../../core/types';
 
 /** Текстовые части выделения, доступные для редактирования. Разметка не заменяется. */
 export function selectedTextParts(editor: TinyEditor, range = editor.selection.getRng()) {

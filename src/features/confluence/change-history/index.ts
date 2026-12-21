@@ -1,6 +1,6 @@
-import { createClient, pageBody, pageVersion, parentOf } from '../../core/confluence';
-import { isRecord } from '../../core/settings';
-import type { Feature } from '../../core/types';
+import { createClient, pageBody, pageVersion, parentOf } from '../../../platforms/confluence/api';
+import { isRecord } from '../../../core/settings';
+import type { Feature } from '../../../core/types';
 import definition from './definition';
 import { updateHistory } from './tables';
 

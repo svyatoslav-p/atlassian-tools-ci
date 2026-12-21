@@ -28,12 +28,13 @@ export interface TinyEditor {
 declare global {
   interface Window {
     tinymce?: { activeEditor?: TinyEditor };
-    __confluenceExtLoaded?: boolean;
+    navigation?: EventTarget;
+    __ctciApps?: Partial<Record<Platform, boolean>>;
   }
 }
 
 /** Значения всех настроек хранятся строками; у 'boolean' это 'true' или 'false'. */
-export type FieldType = 'color' | 'hotkey' | 'text' | 'boolean';
+export type FieldType = 'color' | 'hotkey' | 'text' | 'textarea' | 'boolean';
 
 /** Одна настройка модуля. Страница настроек строится из этих описаний. */
 export interface SettingField {
@@ -59,6 +60,8 @@ export interface FeatureContext {
   values: Record<string, string>;
   /** Активный редактор или null в режиме просмотра. */
   editor: TinyEditor | null;
+  site: ServiceSite;
+  signal: AbortSignal;
   /**
    * Изолированный контейнер (Shadow DOM) для собственных элементов интерфейса.
    * Цвета берите из переменных --ct-* (core/theme.ts): они сами переключаются
@@ -78,13 +81,14 @@ export interface MenuAction {
   /** В каком режиме страницы пункт доступен. */
   mode: PageMode | 'any';
   /** Если задано и возвращает false, пункт в меню не показывается (зависит от настроек модуля). */
-  visible?(values: Record<string, string>): boolean;
+  visible?(values: Record<string, string>, site: ServiceSite): boolean;
   run(ctx: FeatureContext): void | Promise<void>;
 }
 
 /** Только данные: доступны настройкам, хранилищу и мосту без загрузки реализации. */
 export interface FeatureDefinition {
   id: string;
+  platform: Platform;
   title: string;
   description: string;
   settings: SettingField[];
@@ -94,6 +98,7 @@ export interface FeatureDefinition {
 export interface Feature extends FeatureDefinition {
   /** Пункты плавающего меню. */
   actions?: MenuAction[];
+  setupPage?(ctx: FeatureContext): () => void;
   /**
    * Вызывается, когда на странице появился редактор.
    * Возвращает функцию, которая убирает всё, что модуль добавил.
@@ -109,7 +114,20 @@ export interface FeatureState {
 export interface Settings {
   /** Общая приостановка функций; настройки отдельных модулей сохраняются. */
   enabled: boolean;
-  /** Адреса Confluence, на которых работает расширение. */
-  hosts: string[];
+  services: ServiceSettings;
+  features: Record<string, FeatureState>;
+}
+
+export type Platform = 'confluence' | 'jira';
+
+export type ServiceSettings = Record<Platform, { enabled: boolean; hosts: string[] }>;
+
+export interface ServiceSite {
+  platform: Platform;
+  base: string;
+}
+
+export interface PageSettings {
+  site: ServiceSite;
   features: Record<string, FeatureState>;
 }

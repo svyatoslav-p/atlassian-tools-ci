@@ -1,4 +1,4 @@
-import { pageBody, pageVersion, parentOf, type Attachment, type createClient } from '../../core/confluence';
+import { pageBody, pageVersion, parentOf, type Attachment, type createClient } from '../../../platforms/confluence/api';
 
 type Client = ReturnType<typeof createClient>;
 const MAX_TRANSFERS = 2;
@@ -25,7 +25,7 @@ async function copyMissing(api: Client, targetId: string, files: Attachment[], a
       try {
         await api.copyAttachment(file, targetId);
       } catch (error) {
-        console.error('[Confluence Tools CI] Копирование вложения', error);
+        console.error('[Atlassian Tools CI] Копирование вложения', error);
         failure ??= new Error(`Не удалось перенести вложение «${file.name}».`);
         return;
       }

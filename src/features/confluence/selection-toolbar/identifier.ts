@@ -1,4 +1,4 @@
-import type { TinyEditor } from '../../core/types';
+import type { TinyEditor } from '../../../core/types';
 import { selectedTextParts } from './text-selection';
 
 /** Только обратимые имена. Соседние заглавные буквы трактовались бы как аббревиатура. */

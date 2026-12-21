@@ -26,9 +26,11 @@ function fixture() {
   const origin = 'http://example.com:8095';
   const timeouts = new Map();
   let nextTimeout = 0;
-  const { startApp } = loadTs('src/core/app.ts', { globals: {
-    window, document, location: { origin }, setInterval: () => ++count.intervals,
-    clearInterval: (id) => { if (id !== undefined) count.cleared++; },
+  const globals = { window, document, setInterval: () => ++count.intervals,
+    clearInterval: (id) => { if (id !== undefined) count.cleared++; } };
+  const { confluenceEditor } = loadTs('src/platforms/confluence/context.ts', { globals });
+  const { startApp: launch } = loadTs('src/core/app.ts', { globals: {
+    ...globals,
     setTimeout: (callback) => {
       const id = ++nextTimeout;
       timeouts.set(id, callback);
@@ -37,17 +39,23 @@ function fixture() {
     clearTimeout: (id) => timeouts.delete(id),
   }, imports: {
     './bridge': { onBridge: (callback) => { receive = callback; return () => { count.unsubscribed++; }; }, postBridge() {} },
-    './registry': { features }, './theme': { THEME_CSS: '', watchTheme: () => {
+    './theme': { THEME_CSS: '', watchTheme: () => {
       count.themeStarted++; return () => { count.themeStopped++; };
     } },
   } });
+  window.location = { href: origin + '/pages/1' };
+  const startApp = () => launch({ platform: 'confluence', features, isPage: () => true, editor: confluenceEditor });
   const dispose = startApp();
   const send = (changes = {}) => {
-    const settings = { hosts: [origin], features: {
+    const settings = { site: { platform: 'confluence', base: origin }, features: {
       panel: { enabled: true, values: { color: '#008000' } },
       other: { enabled: true, values: { text: 'unchanged' } },
     }, ...changes };
-    receive({ type: 'settings', settings });
+    if (changes.enabled === false || changes.hosts?.length === 0) receive({ type: 'suspend' });
+    else {
+      if (changes.hosts) settings.site = { platform: 'confluence', base: changes.hosts[0] };
+      receive({ type: 'settings', settings });
+    }
     return settings;
   };
   const root = document.documentElement;
@@ -127,7 +135,7 @@ test('dispose снимает все ресурсы и допускает чис�
   f.dispose(); f.dispose();
   assert.equal(f.count.stops.panel, 1); assert.equal(f.count.stops.other, 1);
   assert.equal(f.count.themeStopped, 1); assert.equal(f.count.cleared, 1);
-  assert.equal(f.count.unsubscribed, 1); assert.equal(f.window.__confluenceExtLoaded, undefined);
+  assert.equal(f.count.unsubscribed, 1); assert.equal(f.window.__ctciApps.confluence, undefined);
   const disposeAgain = f.startApp();
   f.send();
   assert.equal(f.count.starts.panel, 2); assert.equal(f.count.starts.other, 2);
@@ -226,7 +234,7 @@ test('наблюдатель темы отключается явной функ
     disconnect() { connected = false; disconnects++; }
   }
   const { watchTheme } = loadTs('src/core/theme.ts', { globals: {
-    MutationObserver: Observer, document: { documentElement: { getAttribute: () => current } },
+    MutationObserver: Observer, window: { matchMedia: () => new EventTarget() }, document: { documentElement: { getAttribute: () => current } },
   } });
   const host = { setAttribute: (_, value) => { host.theme = value; } };
   const stop = watchTheme(host);

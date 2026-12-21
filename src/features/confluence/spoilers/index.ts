@@ -1,4 +1,4 @@
-import type { Feature, FeatureContext } from '../../core/types';
+import type { Feature, FeatureContext } from '../../../core/types';
 import definition from './definition';
 
 let running = false;

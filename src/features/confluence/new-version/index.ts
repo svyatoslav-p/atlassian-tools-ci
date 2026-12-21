@@ -1,6 +1,6 @@
-import { isRecord } from '../../core/settings';
-import type { Feature, FeatureContext } from '../../core/types';
-import { createClient, pageBody } from '../../core/confluence';
+import { isRecord } from '../../../core/settings';
+import type { Feature, FeatureContext } from '../../../core/types';
+import { createClient, pageBody } from '../../../platforms/confluence/api';
 import definition from './definition';
 import { finishTransfer, isTransfer, transferTitle } from './attachments';
 import { fillTasks, jiraIssueKey, planDraft } from './draft';

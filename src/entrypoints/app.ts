@@ -1,8 +1,8 @@
-// Скрипт, который выполняется в контексте страницы Confluence (world: MAIN).
-// Регистрируется из background.ts для адресов, заданных в настройках.
 import { defineUnlistedScript } from '#imports';
 import { startApp } from '../core/app';
+import { isConfluencePage, confluenceEditor } from '../platforms/confluence/context';
+import { features } from '../platforms/confluence/registry';
 
 export default defineUnlistedScript(() => {
-  startApp();
+  startApp({ platform: 'confluence', features, isPage: isConfluencePage, editor: confluenceEditor });
 });

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { DOMParser } from 'linkedom';
 import { loadTs } from './load-ts.mjs';
 
-const { planDraft, jiraIssueKey } = loadTs('src/features/new-version/draft.ts');
+const { planDraft, jiraIssueKey } = loadTs('src/features/confluence/new-version/draft.ts');
 const page = (id, title) => ({ id, title });
 
 test('следующая версия выбирается по числовым частям и учитывает существующие draft', () => {
@@ -25,7 +25,7 @@ test('ключ Jira можно пропустить, регистр букв п�
 
 test('REST-клиент читает все страницы списка и проверяет ограничения исходника перед копированием', async () => {
   const paths = [];
-  const { createClient } = loadTs('src/core/confluence.ts', { globals: {
+  const { createClient } = loadTs('src/platforms/confluence/api.ts', { globals: {
     location: { origin: 'https://example.org' }, AbortSignal,
     async fetch(url) {
       paths.push(url.pathname);
@@ -103,7 +103,7 @@ function transferFixture() {
   }
   function run() {
     // Новый экземпляр имитирует перезагрузку вкладки между попытками.
-    const feature = loadTs('src/features/new-version/index.ts', { globals: {
+    const feature = loadTs('src/features/confluence/new-version/index.ts', { globals: {
       DOMParser, fetch, FormData, AbortSignal, console: { error() {} },
       location: { origin, assign: (url) => state.opened.push(url) },
       document: { querySelector: (selector) => ({ content: selector.includes('context-path') ? '/wiki' : '1' }) },

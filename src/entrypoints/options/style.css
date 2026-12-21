@@ -123,7 +123,8 @@ section,
   gap: 8px;
 }
 
-input[type='text'] {
+input[type='text'],
+textarea {
   background: var(--bg);
   color: var(--text);
   flex: 1;
@@ -132,6 +133,12 @@ input[type='text'] {
   border: 1px solid var(--border-strong);
   border-radius: 4px;
   font: inherit;
+}
+
+textarea {
+  box-sizing: border-box;
+  width: 100%;
+  resize: vertical;
 }
 
 button {
@@ -312,3 +319,6 @@ button.primary:hover {
   text-align: center;
   cursor: pointer;
 }
+
+.service { border: 1px solid var(--border, #dfe1e6); border-radius: 6px; margin: 16px 0; padding: 12px; }
+.service legend { font-weight: 600; }

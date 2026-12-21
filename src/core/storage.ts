@@ -1,21 +1,12 @@
 // Работа с chrome.storage. Доступно только в скриптах расширения, не в коде страницы.
 import { definitions } from './definitions';
-import { normalizeHosts, normalizeSettings, STORAGE_KEY } from './settings';
+import { normalizeSettings, STORAGE_KEY } from './settings';
 import type { SettingsChange } from './settings-changes';
 import type { Settings } from './types';
 
 export async function loadSettings(): Promise<Settings> {
   const data = await chrome.storage.local.get(STORAGE_KEY);
   return normalizeSettings(data[STORAGE_KEY], definitions);
-}
-
-/** Background нужны только адреса; настройки функций здесь не разбираются. */
-export async function loadHosts(): Promise<string[]> {
-  const data = await chrome.storage.local.get(STORAGE_KEY);
-  const settings: unknown = data[STORAGE_KEY];
-  return normalizeHosts(
-    typeof settings === 'object' && settings !== null && 'hosts' in settings ? settings.hosts : undefined,
-  );
 }
 
 export async function saveSettings(change: SettingsChange): Promise<void> {

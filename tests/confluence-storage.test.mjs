@@ -5,9 +5,9 @@ import { loadTs } from './load-ts.mjs';
 
 const origin = 'https://example.org';
 const globals = { DOMParser, location: { origin, href: origin + '/wiki/' } };
-const { updateHistory } = loadTs('src/features/change-history/tables.ts', { globals });
-const { fillTasks } = loadTs('src/features/new-version/draft.ts', { globals });
-const { parseStorage } = loadTs('src/core/confluence-storage.ts', { globals });
+const { updateHistory } = loadTs('src/features/confluence/change-history/tables.ts', { globals });
+const { fillTasks } = loadTs('src/features/confluence/new-version/draft.ts', { globals });
+const { parseStorage } = loadTs('src/platforms/confluence/storage-format.ts', { globals });
 const page = { id: '123', title: '[v1.2] Пример', space: { key: 'SPC' }, url: origin + '/wiki/pages/viewpage.action?pageId=123' };
 const headers = '<th>SA Task</th><th>Story</th><th>Ответственный аналитик</th><th>Описание</th>';
 const taskCells = '<td>AAA-1</td><td>AAA-2</td><td><ac:link><ri:user ri:userkey="abc" /></ac:link></td><td>Текст</td>';

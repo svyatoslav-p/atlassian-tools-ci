@@ -3,10 +3,10 @@ import { defineConfig } from 'wxt';
 export default defineConfig({
   srcDir: 'src',
   manifest: {
-    name: 'Confluence Tools CI',
-    description: 'Набор инструментов для Confluence: быстрые действия в редакторе и операции со страницами',
+    name: 'Atlassian Tools CI',
+    description: 'Инструменты для Confluence и Jira Data Center',
     permissions: ['storage', 'scripting'],
     optional_host_permissions: ['*://*/*'],
-    action: { default_title: 'Confluence Tools CI — управление модулями' },
+    action: { default_title: 'Atlassian Tools CI — управление модулями' },
   },
 });

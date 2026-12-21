@@ -2,12 +2,13 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { loadTs } from './load-ts.mjs';
 
-const feature = { id: 'panel', settings: [
+const feature = { id: 'panel', platform: 'confluence', settings: [
   { key: 'color', type: 'color', default: '#008000' },
   { key: 'always', type: 'boolean', default: 'false' },
   { key: 'key', type: 'hotkey', default: 'Alt+KeyZ' },
 ] };
-const { normalizeSettings, normalizeHost, hostToPattern } = loadTs('src/core/settings.ts');
+const { normalizeSettings } = loadTs('src/core/settings.ts');
+const { normalizeBase, hostToPattern, activeSite, findSite } = loadTs('src/core/services.ts');
 const { eventToHotkey, isHotkey } = loadTs('src/core/hotkeys.ts');
 
 test('повреждённые настройки не приводят к исключению или неверному типу', () => {
@@ -23,7 +24,7 @@ test('повреждённые настройки не приводят к ис�
 
 test('пустой список хостов, отключение модуля и пустая клавиша сохраняются', () => {
   const result = normalizeSettings({ hosts: [], features: { panel: { enabled: false, values: { key: '' } } } }, [feature]);
-  assert.equal(result.hosts.length, 0);
+  assert.equal(result.services.confluence.hosts.length, 0);
   assert.equal(result.features.panel.enabled, false);
   assert.equal(result.features.panel.values.key, '');
 });
@@ -43,25 +44,25 @@ test('общая приостановка сохраняется отдельн�
 });
 
 test('адреса нормализуются и не включают учётные данные, wildcard и другой протокол', () => {
-  assert.equal(normalizeHost('https://Example.com/path'), 'https://example.com');
-  for (const host of ['https://u:p@example.com', 'https://*.example.com', 'file:///tmp', 'ftp://example.com']) assert.equal(normalizeHost(host), null);
+  assert.equal(normalizeBase('https://Example.com/path/'), 'https://example.com/path');
+  for (const host of ['https://u:p@example.com', 'https://*.example.com', 'file:///tmp', 'ftp://example.com']) assert.equal(normalizeBase(host), null);
   const result = normalizeSettings({ hosts: ['https://example.com/a', 'https://example.com/', 'http://example.com:8095'] }, []);
-  assert.equal(result.hosts.length, 2);
-  assert.equal(hostToPattern(result.hosts[1]), 'http://example.com/*');
+  assert.equal(result.services.confluence.hosts.length, 2);
+  assert.equal(hostToPattern(result.services.confluence.hosts[1]), 'http://example.com/*');
 });
 
 test('без сохранённых адресов расширение не подставляет адрес тестового стенда', async () => {
   let stored;
-  const { loadHosts, loadSettings } = loadTs('src/core/storage.ts', { globals: {
+  const { loadSettings } = loadTs('src/core/storage.ts', { globals: {
     chrome: { storage: { local: { get: async () => stored } } },
   }, imports: { './definitions': { definitions: [] } } });
   for (stored of [{}, { settings: {} }, { settings: { hosts: 'https://example.com' } }]) {
-    assert.deepEqual([...(await loadHosts())], []);
-    assert.deepEqual([...(await loadSettings()).hosts], []);
+
+    assert.deepEqual([...(await loadSettings()).services.confluence.hosts], []);
   }
   stored = { settings: { hosts: ['https://example.com:8443/confluence'] } };
-  assert.deepEqual([...(await loadHosts())], ['https://example.com:8443']);
-  assert.deepEqual([...(await loadSettings()).hosts], ['https://example.com:8443']);
+
+  assert.deepEqual([...(await loadSettings()).services.confluence.hosts], ['https://example.com:8443']);
 });
 
 test('клавиши зависят от code и одинаковы для русской и английской раскладки', () => {
@@ -100,12 +101,11 @@ test('регистрация не меняется при настройке ц�
       unregisterContentScripts: async () => { registered = []; removals++; },
     },
     runtime: { id: 'extension', onInstalled: event('installed'), onStartup: event('startup'), onMessage: event('message'), openOptionsPage: async () => {} },
-    action: { onClicked: event('action') }, storage: { onChanged: event('storage') },
+    storage: { onChanged: event('storage'), local: { get: async () => ({ settings: state }) } },
   };
   loadTs('src/entrypoints/background.ts', { globals: { chrome }, imports: {
     '../core/updates': { setupUpdateChecks() {} },
     '#imports': { defineBackground: (callback) => callback() },
-    '../core/storage': { loadHosts: async () => state.hosts },
   } });
   const flush = async () => { for (let i = 0; i < 5; i++) await new Promise(setImmediate); };
   listeners.startup(); await flush();
@@ -123,14 +123,14 @@ test('регистрация не меняется при настройке ц�
 
 
 
-test('background читает hosts без обращения к описаниям модулей', async () => {
-  const definitions = {};
-  Object.defineProperty(definitions, 'definitions', { get() { throw Error('Unexpected feature access'); } });
-  const { loadHosts } = loadTs('src/core/storage.ts', { globals: {
-    chrome: { storage: { local: { get: async () => ({ settings: { hosts: ['https://example.com/a', 'https://example.com'] } }) } } },
-  }, imports: { './definitions': definitions } });
-  const hosts = await loadHosts();
-  assert.equal(hosts.length, 1); assert.equal(hosts[0], 'https://example.com');
+test('выбор сервиса учитывает порт и границу пути, приоритет у самого длинного адреса', () => {
+  const settings = normalizeSettings({ hosts: ['https://one.test:8095'], services: {
+    jira: { hosts: ['https://one.test:8095/jira/'], enabled: false },
+  } }, []);
+  assert.equal(findSite('https://one.test:8095/jira/browse/TEST-1', settings.services).platform, 'jira');
+  assert.equal(activeSite('https://one.test:8095/jira/browse/TEST-1', settings), null);
+  assert.equal(activeSite('https://one.test:8095/jira-old', settings).platform, 'confluence');
+  assert.equal(findSite('https://one.test:8096/jira/browse/TEST-1', settings.services), null);
 });
 
 test('подписка на хранилище возвращает точную функцию отписки', () => {

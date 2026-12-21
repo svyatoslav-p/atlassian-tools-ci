@@ -1,12 +1,14 @@
-// Сообщения проходят через общую страницу: проверяем структуру до использования.
+// Сообщения проходят через общую страницу. Общий доступ к хранилищу остаётся в расширении.
 import { definitions } from './definitions';
-import { isRecord, normalizeSettings } from './settings';
-import type { Settings } from './types';
+import { isRecord, normalizeFeatureStates } from './settings';
+import { isPlatform, matchesBase, normalizeBase } from './services';
+import type { PageSettings } from './types';
 
 const TAG = 'confluence-ext';
+
 export type BridgeMessage =
   | { type: 'get-settings' }
-  | { type: 'settings'; settings: Settings }
+  | { type: 'settings'; settings: PageSettings }
   | { type: 'suspend' }
   | { type: 'open-options' }
   | { type: 'extension-reloaded' };
@@ -21,11 +23,16 @@ export function onBridge(callback: (message: BridgeMessage) => void): () => void
     if (event.data.tag !== TAG || !isRecord(event.data.message)) return;
     const message = event.data.message;
     switch (message.type) {
-      case 'settings':
-        if (isRecord(message.settings) && Array.isArray(message.settings.hosts) && isRecord(message.settings.features)) {
-          callback({ type: 'settings', settings: normalizeSettings(message.settings, definitions) });
-        }
+      case 'settings': {
+        const settings = message.settings;
+        if (!isRecord(settings) || !isRecord(settings.site) || !isRecord(settings.features)) return;
+        const { base, platform } = settings.site;
+        if (!isPlatform(platform) || typeof base !== 'string' || normalizeBase(base) !== base ||
+            !matchesBase(new URL(window.location.href), base)) return;
+        const features = normalizeFeatureStates(settings.features, definitions.filter((feature) => feature.platform === platform));
+        callback({ type: 'settings', settings: { site: { base, platform }, features } });
         break;
+      }
       case 'get-settings':
       case 'suspend':
       case 'open-options':

@@ -1,4 +1,4 @@
-import { cells, escapeXml, findTable, normalize, parseStorage, rows, TASK_HEADERS as HEADERS, text } from '../../core/confluence-storage';
+import { cells, escapeXml, findTable, normalize, parseStorage, rows, TASK_HEADERS as HEADERS, text } from '../../../platforms/confluence/storage-format';
 import definition from './definition';
 
 export function historyTableOptions(values: Record<string, string> = {}) {

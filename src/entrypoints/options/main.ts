@@ -1,18 +1,13 @@
 // Страница настроек. Блоки модулей строятся из описаний Feature.settings.
 import { eventToHotkey, findHotkeyConflict, formatHotkey } from '../../core/hotkeys';
 import { definitions } from '../../core/definitions';
-import { hostToPattern, normalizeHost } from '../../core/settings';
+import { hostToPattern, normalizeBase, PLATFORMS, PLATFORM_NAMES } from '../../core/services';
 import { loadSettings, onSettingsChanged, saveSettings } from '../../core/storage';
 import { availableUpdate, readUpdateState, UPDATE_AUTO_CHECK_KEY, UPDATE_PERMISSION, UPDATE_STATE_KEY } from '../../core/update-source';
 import type { SettingsChange } from '../../core/settings-changes';
-import type { FeatureDefinition, SettingField, Settings } from '../../core/types';
+import type { FeatureDefinition, Platform, SettingField, Settings } from '../../core/types';
 import { createUpdateInstaller } from './install-update';
 
-const hostsList = document.querySelector<HTMLUListElement>('#hosts')!;
-const hostForm = document.querySelector<HTMLFormElement>('#host-form')!;
-const hostInput = document.querySelector<HTMLInputElement>('#host-input')!;
-const hostError = document.querySelector<HTMLElement>('#host-error')!;
-const featuresBox = document.querySelector<HTMLElement>('#features')!;
 const autoCheckUpdates = document.querySelector<HTMLInputElement>('#auto-check-updates')!;
 const updateFeedback = document.querySelector<HTMLElement>('#update-feedback')!;
 const updateStatus = document.querySelector<HTMLElement>('#update-status')!;
@@ -30,7 +25,7 @@ let hostsRender = 0;
 const saveError = el('p', 'error');
 saveError.hidden = true;
 saveError.setAttribute('role', 'alert');
-featuresBox.before(saveError);
+document.querySelector('.tabs')!.after(saveError);
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text = ''): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
@@ -47,7 +42,7 @@ async function save(change: SettingsChange) {
   } catch (error) {
     saveError.textContent = 'Не удалось сохранить настройки. Повторите изменение.';
     saveError.hidden = false;
-    console.error('[Confluence Tools CI] Ошибка сохранения', error);
+    console.error('[Atlassian Tools CI] Ошибка сохранения', error);
     settings = await loadSettings();
     renderFeatures();
     await renderHosts();
@@ -67,7 +62,8 @@ function selectTab(selected: HTMLButtonElement) {
   }
 }
 
-const linkedTab = tabs.find((tab) => '#' + tab.id === window.location.hash);
+const tabHash = window.location.hash === '#tab-modules' ? '#tab-modules-confluence' : window.location.hash;
+const linkedTab = tabs.find((tab) => '#' + tab.id === tabHash);
 if (linkedTab) selectTab(linkedTab);
 
 tabs.forEach((tab, index) => {
@@ -86,55 +82,74 @@ tabs.forEach((tab, index) => {
 });
 
 // --- Адреса ---
+const serviceForms = PLATFORMS.map((platform) => {
+  const box = document.querySelector<HTMLFieldSetElement>(`#${platform}-service`)!;
+  const list = box.querySelector<HTMLUListElement>('ul')!;
+  const toggle = box.querySelector<HTMLInputElement>('[role="switch"]')!;
+  const form = box.querySelector<HTMLFormElement>('form')!;
+  const input = form.querySelector<HTMLInputElement>('input')!;
+  const error = box.querySelector<HTMLElement>('.error')!;
+  const feedback = (message: string) => {
+    error.textContent = message;
+    error.hidden = !message;
+  };
 
-function showHostError(message: string) {
-  hostError.textContent = message;
-  hostError.hidden = !message;
-}
+  toggle.addEventListener('change', () => void save({ kind: 'service', platform, enabled: toggle.checked }));
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    feedback('');
+    const host = normalizeBase(input.value);
+    if (!host) return feedback(`Введите базовый адрес ${PLATFORM_NAMES[platform]}, например ${input.placeholder}`);
+    const usedBy = PLATFORMS.find((product) => settings.services[product].hosts.includes(host));
+    if (usedBy) return feedback(`Этот адрес уже указан для ${PLATFORM_NAMES[usedBy]}.`);
+    const submit = form.querySelector('button')!;
+    submit.disabled = true;
+    try {
+      // Chrome принимает запрос разрешения сразу по действию пользователя.
+      const granted = await chrome.permissions.request({ origins: [hostToPattern(host)] });
+      if (!await save({ kind: 'add-host', platform, host })) return;
+      input.value = '';
+      if (!granted) feedback('Адрес добавлен. Чтобы включить расширение на сайте, нажмите «Выдать доступ».');
+    } catch {
+      feedback('Не удалось запросить разрешение Chrome. Повторите попытку.');
+    } finally {
+      submit.disabled = false;
+    }
+  });
+  return { platform, box, list, toggle, feedback };
+});
 
 async function renderHosts() {
   const render = ++hostsRender;
-  const list = document.createDocumentFragment();
-  if (!settings.hosts.length) {
-    list.append(el('li', 'hint', 'Адреса не заданы — расширение нигде не работает.'));
-  }
-  for (const host of settings.hosts) {
-    const origins = [hostToPattern(host)];
-    const granted = await chrome.permissions.contains({ origins });
-    const item = el('li');
-    item.append(el('span', 'host', host));
-    item.append(el('span', `status ${granted ? 'ok' : 'missing'}`, granted ? 'доступ выдан' : 'нет доступа'));
-    if (!granted) {
-      const grant = el('button', 'primary', 'Выдать доступ');
-      grant.addEventListener('click', async () => {
-        await chrome.permissions.request({ origins });
-        await renderHosts();
-      });
-      item.append(grant);
-    }
-    const remove = el('button', '', 'Удалить');
-    remove.addEventListener('click', async () => {
-      await save({ kind: 'remove-host', host });
-    });
-    item.append(remove);
-    list.append(item);
-  }
-  if (render === hostsRender) hostsList.replaceChildren(list);
+  await Promise.all(serviceForms.map(async ({ platform, box, list, toggle, feedback }) => {
+    const { hosts, enabled } = settings.services[platform];
+    toggle.checked = enabled;
+    box.disabled = false;
+    const items = await Promise.all(hosts.map(async (host) => {
+      const origins = [hostToPattern(host)];
+      const granted = await chrome.permissions.contains({ origins });
+      const item = el('li');
+      item.append(el('span', 'host', host));
+      if (granted) item.append(el('span', 'hint', 'Доступ есть'));
+      else {
+        const grant = el('button', 'primary', 'Выдать доступ');
+        grant.addEventListener('click', async () => {
+          feedback('');
+          try {
+            if (!await chrome.permissions.request({ origins })) feedback('Chrome не выдал доступ к этому адресу.');
+            await renderHosts();
+          } catch { feedback('Не удалось запросить разрешение Chrome.'); }
+        });
+        item.append(grant);
+      }
+      const remove = el('button', '', 'Удалить');
+      remove.addEventListener('click', () => void save({ kind: 'remove-host', platform, host }));
+      item.append(remove);
+      return item;
+    }));
+    if (render === hostsRender) list.replaceChildren(...items);
+  }));
 }
-
-hostForm.addEventListener('submit', async (event) => {
-  event.preventDefault();
-  showHostError('');
-  const host = normalizeHost(hostInput.value);
-  if (!host) return showHostError('Не удалось разобрать адрес. Пример: https://confluence.example.com');
-  if (settings.hosts.includes(host)) return showHostError('Этот адрес уже есть в списке.');
-  // Запрос разрешения должен идти сразу по действию пользователя, до других await.
-  const granted = await chrome.permissions.request({ origins: [hostToPattern(host)] });
-  if (!await save({ kind: 'add-host', host })) return;
-  hostInput.value = '';
-  if (!granted) showHostError('Адрес добавлен, но доступ не выдан — нажмите «Выдать доступ».');
-  await renderHosts();
-});
 
 // --- Обновления ---
 
@@ -214,7 +229,7 @@ autoCheckUpdates.addEventListener('change', async () => {
     await chrome.storage.local.set({ [UPDATE_AUTO_CHECK_KEY]: autoCheckUpdates.checked });
   } catch (error) {
     showUpdateFeedback('Не удалось сохранить настройку проверки обновлений.');
-    console.error('[Confluence Tools CI]', error);
+    console.error('[Atlassian Tools CI]', error);
     await renderUpdateStatus();
   }
 });
@@ -229,7 +244,7 @@ function renderField(feature: FeatureDefinition, field: SettingField): HTMLEleme
   }
   const label = el('label', '', field.label);
   let control: HTMLElement;
-  let fieldInput: HTMLInputElement;
+  let fieldInput: HTMLInputElement | HTMLTextAreaElement;
 
   if (field.type === 'hotkey') {
     const input = el('input');
@@ -291,8 +306,9 @@ function renderField(feature: FeatureDefinition, field: SettingField): HTMLEleme
     fieldInput = input;
     control = input;
   } else {
-    const input = el('input');
-    input.type = 'text';
+    const input = field.type === 'textarea' ? el('textarea') : el('input');
+    if (input instanceof HTMLTextAreaElement) input.rows = 5;
+    else input.type = 'text';
     input.value = values[field.key];
     input.addEventListener('change', async () => {
       values[field.key] = input.value;
@@ -310,8 +326,15 @@ function renderField(feature: FeatureDefinition, field: SettingField): HTMLEleme
 }
 
 function renderFeatures() {
+  for (const platform of PLATFORMS) renderPlatformFeatures(platform);
+}
+
+function renderPlatformFeatures(platform: Platform) {
+  const featuresBox = document.querySelector<HTMLElement>(`#panel-modules-${platform}`)!;
   featuresBox.replaceChildren();
-  for (const feature of definitions) {
+  const available = definitions.filter((feature) => feature.platform === platform);
+  if (!available.length) featuresBox.append(el('p', 'hint', 'Модулей для этого сервиса пока нет.'));
+  for (const feature of available) {
     const state = settings.features[feature.id];
     const box = el('div', 'feature');
 

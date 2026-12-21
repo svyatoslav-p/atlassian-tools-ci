@@ -4,8 +4,8 @@ import definition from './definition';
 import { removeDeletedText } from './deleted-text';
 import { convertIdentifier, selectedIdentifier } from './identifier';
 import { toggleTextCase } from './text-selection';
-import { eventToHotkey, formatHotkey } from '../../core/hotkeys';
-import type { Feature, FeatureContext, TinyEditor } from '../../core/types';
+import { eventToHotkey, formatHotkey } from '../../../core/hotkeys';
+import type { Feature, FeatureContext, TinyEditor } from '../../../core/types';
 
 type Values = Record<string, string>;
 
@@ -296,7 +296,7 @@ function setupEditor(ctx: FeatureContext & { editor: TinyEditor }): () => void {
       action.run();
       dismissedSelection = editor.selection.getRng().cloneRange();
     } catch (error) {
-      console.error('[Confluence Tools CI] Ошибка форматирования', error);
+      console.error('[Atlassian Tools CI] Ошибка форматирования', error);
       ctx.notify('Не удалось изменить форматирование.', 'error');
     }
     hide();
